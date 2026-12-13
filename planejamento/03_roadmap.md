@@ -49,7 +49,8 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [ ] Gerador de **corpo de prova de folga**: varredura de furos e encaixes, que substitui as versões `_TESTE` manuais.
 
 ## Fase 5: documentação
-- [ ] Pranchas 2D com vistas HLR, cotas e carimbo, em SVG/PDF.
+- [x] Desenho 2D com três vistas HLR (1º diedro, 1:1), arestas ocultas tracejadas, em DXF (camadas) e SVG.
+- [ ] Cotas e carimbo completo; PDF.
 - [ ] Relatório `.md` por peça: imagem, parâmetros, BOM e notas de impressão. É o mesmo formato do `PROPOSTA_suporte_setup.md`, só que gerado.
 
 ## Fase 6: AI Assist
@@ -63,7 +64,7 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [x] Sistema visual ([`../projeto/DESIGN.md`](../projeto/DESIGN.md)) e protótipo da tela principal ([`prototipo/`](prototipo/)).
 - [x] Servidor local (FastAPI): `/api/estado`, `/api/pecas/{id}`, `/gerar` (malha + checagens), `/exportar`, `/api/ia`.
 - [x] Front three.js seguindo o DESIGN.md: vista com órbita, painel gerado dos parâmetros, barra da IA.
-- [x] Ctrl K para a biblioteca; menu Exportar (STEP, 3MF, STL). Falta: PDF, que depende da Fase 5.
+- [x] Ctrl K para a biblioteca, com miniaturas dos modelos; menu Exportar (STEP, 3MF, STL, DXF, SVG). Falta: PDF.
 
 ## Fase 8: modelador (D8)
 - [x] Histórico de operações recalculado em ordem, com cache por prefixo; o erro de um passo fica nele e os outros continuam.
@@ -76,7 +77,12 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [x] Esboço 2D (linha, retângulo, círculo, cantos arredondados, furos por aninhamento) + extrusão/revolução.
 - [x] Reordenar passos arrastando no histórico; duplicar passo (Ctrl D).
 - [ ] Esboço: arcos no meio da linha, cotas e restrições (paralelo, igual, tangente).
-- [ ] Medir na vista (distância entre pontos/faces).
+- [x] Medir na vista: vértices, centros de furo, arestas e faces (com distância entre planos paralelos).
+- [x] Corte da vista (X/Y/Z) e raio-X.
+- [x] Esboço: polígono regular, oblongo e medidas digitadas (`25`, `40x20`, `30@45`).
+- [x] Furo de diâmetro livre.
+- [x] Importar STEP de outro CAD como passo do histórico (com escala e origem).
+- [x] Duplicar modelo; autosave também ao trocar de modelo e ao fechar a janela; tela de atalhos (`?`).
 - [ ] Exportar o histórico como FreeCAD paramétrico (.FCStd).
 
 ## Fase 9: programa instalável (D11)
@@ -84,5 +90,5 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [x] Executável Linux com PyInstaller (`empacotar/construir.sh`), ícone, atalho no menu (`forja atalho`).
 - [x] Dados em `~/forja` com exemplos na primeira execução; CLIs de IA achados mesmo fora do PATH do terminal.
 - [ ] Gerar e testar a versão Windows (`construir.bat` num Windows) e um instalador (Inno Setup) com atalho.
-- [ ] Pacote para distribuir no Linux (tar.gz ou AppImage).
+- [x] Pacote tar.gz para distribuir no Linux (`construir.sh`). Falta: AppImage.
 

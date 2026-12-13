@@ -263,3 +263,124 @@ def test_laco_ia_desiste(tmp_path, monkeypatch):
     r = laco.executar("x", max_tentativas=2)
     assert not r.ok and len(r.tentativas) == 2
     assert not list(tmp_path.glob("*.py"))
+
+
+# ---------------------------------------------------------------- perfis novos, furo livre, importar, malha
+
+def test_esboco_poligono_regular_e_oblongo():
+    hexa = {"tipo": "regular", "u": 0, "v": 0, "lados": 6, "diametro": 10, "giro": 0}
+    r = _gerar(_op("a", "esboco", {"perfis": [hexa]}, distancia=2))
+    assert r.erros == {}
+    assert r.solido.volume == pytest.approx(3 * math.sqrt(3) / 2 * 25 * 2, rel=1e-6)   # hexágono circunscrito r=5
+    obl = {"tipo": "oblongo", "u": 0, "v": 0, "comprimento": 20, "largura": 6, "giro": 30}
+    r = _gerar(_op("a", "esboco", {"perfis": [obl]}, distancia=1))
+    assert r.erros == {}
+    assert r.solido.volume == pytest.approx(20 * 6 + math.pi * 9, rel=1e-6)            # 20 = entre os centros das pontas
+    r = _gerar(_op("a", "esboco", {"perfis": [{**hexa, "lados": 2}]}),
+               _op("b", "esboco", {"perfis": [{**obl, "largura": 0}]}))
+    assert set(r.erros) == {"a", "b"}
+
+
+def test_furo_diametro_livre():
+    base = _op("a", "caixa", comprimento=30, largura=30, altura=10)
+    r = _gerar(base, _op("b", "furo", tipo="Diâmetro livre", diametro=6, z=10))
+    assert r.erros == {}
+    furos = [f for f in r.solido.faces() if f.geom_type.name == "CYLINDER"]
+    assert len(furos) == 1 and furos[0].radius == pytest.approx(3 + 0.20 / 2)        # PETG: metade da folga por lado, como o rasgo
+    assert all(e["id"] != "rosca" for e in r.esquemas["b"])
+    assert any(e["id"] == "diametro" for e in r.esquemas["b"])
+
+
+@pytest.fixture
+def pasta_dados(tmp_path, monkeypatch):
+    from forja import modelos
+    monkeypatch.setattr(modelos, "PASTA", tmp_path / "modelos")
+    monkeypatch.setattr(modelos, "ARQUIVOS", tmp_path / "arquivos")
+    return tmp_path
+
+
+def _step_caixa(tmp_path, x=10, y=20, z=5, deslocar=(100, 0, 0)):
+    from build123d import Box, Pos, export_step
+    caminho = tmp_path / "fonte.step"
+    export_step(Pos(*deslocar) * Box(x, y, z), str(caminho))
+    return caminho.read_bytes()
+
+
+def test_importar_step(pasta_dados):
+    from forja import modelos
+    nome = modelos.salvar_arquivo("Peça do Colega.STP", _step_caixa(pasta_dados))
+    assert nome == "peca_do_colega.step" and modelos.listar_arquivos() == [nome]
+    r = _gerar(_op("a", "importar", arquivo=nome))
+    assert r.erros == {}
+    bb = r.solido.bounding_box()
+    assert (bb.min.Z, bb.center().X, bb.size.X) == (pytest.approx(0), pytest.approx(0), pytest.approx(10))
+    bb = _gerar(_op("a", "importar", arquivo=nome, origem="Do arquivo", escala=2)).solido.bounding_box()
+    assert (bb.min.X, bb.max.X) == (pytest.approx(190), pytest.approx(210))      # escala em torno da origem do arquivo
+    r = _gerar(_op("a", "importar", arquivo=nome), _op("b", "furo", tipo="Diâmetro livre", diametro=3, z=5))
+    assert r.erros == {} and r.solido.volume < 10 * 20 * 5
+    assert set(_gerar(_op("a", "importar", arquivo="sumiu.step"),
+                      _op("b", "importar", arquivo="../x.step")).erros) == {"a", "b"}
+
+
+def test_arquivos_rejeitados_e_nomes_repetidos(pasta_dados):
+    from forja import modelos
+    with pytest.raises(ValueError):
+        modelos.salvar_arquivo("x.stl", b"solid x")
+    with pytest.raises(ValueError):
+        modelos.salvar_arquivo("x.step", b"nada a ver")
+    a = _step_caixa(pasta_dados)
+    b = _step_caixa(pasta_dados, x=12)
+    assert modelos.salvar_arquivo("suporte_80.step", a) == "suporte_80.step"
+    assert modelos.salvar_arquivo("suporte_80.step", a) == "suporte_80.step"       # mesmo conteúdo: reaproveita
+    assert modelos.salvar_arquivo("suporte_80.step", b) == "suporte_80_2.step"
+
+
+def test_api_miniatura_duplicar_arquivos(pasta_dados):
+    import base64
+    c = TestClient(__import__("forja.servidor", fromlist=["app"]).app)
+    mid = c.post("/api/modelos", json={"nome": "Base"}).json()["id"]
+    img = "data:image/webp;base64," + base64.b64encode(b"RIFF....WEBP").decode()
+    assert c.get(f"/api/modelos/{mid}/miniatura").status_code == 404
+    assert c.put(f"/api/modelos/{mid}/miniatura", json={"imagem": img}).status_code == 200
+    assert c.get(f"/api/modelos/{mid}/miniatura").content == b"RIFF....WEBP"
+    assert c.put(f"/api/modelos/{mid}/miniatura", json={"imagem": "javascript:x"}).status_code == 422
+    assert c.put("/api/modelos/nao_existe/miniatura", json={"imagem": img}).status_code == 404
+    copia = c.post(f"/api/modelos/{mid}/duplicar").json()["id"]
+    assert copia != mid and c.get(f"/api/modelos/{copia}").json()["nome"] == "Base (cópia)"
+    assert all(m["miniatura"] for m in c.get("/api/modelos").json())
+    assert c.post("/api/modelos/nao_existe/duplicar").status_code == 404
+    r = c.put("/api/arquivos", params={"nome": "Garra.step"}, content=_step_caixa(pasta_dados))
+    assert r.status_code == 200 and r.json()["nome"] == "garra.step"
+    assert c.get("/api/arquivos").json() == ["garra.step"]
+    assert c.put("/api/arquivos", params={"nome": "Garra.step"}, content=b"oi").status_code == 422
+    assert c.delete(f"/api/modelos/{mid}").status_code == 200
+    assert not (pasta_dados / "modelos" / f"{mid}.webp").exists()
+
+
+def test_malha_web_informa_faces_e_arestas_sem_costura():
+    r = _gerar(_op("a", "caixa", comprimento=30, largura=30, altura=10),
+               _op("b", "furo", tipo="Diâmetro livre", diametro=6, z=10))
+    m = malha_web(r.solido)
+    tipos = [f["t"] for f in m["faces_info"]]
+    assert tipos.count("plano") == 6 and tipos.count("cilindro") == 1
+    circulos = [a for a in m["arestas_info"] if a["t"] == "círculo"]
+    assert len(circulos) == 2 and all(len(a["o"]) == 3 for a in circulos)
+    assert len(m["arestas_info"]) == 12 + 2                      # a costura do cilindro não aparece
+
+
+def test_desenho_2d_dxf_e_svg(tmp_path):
+    import ezdxf
+    r = _gerar(_op("a", "caixa", comprimento=40, largura=30, altura=10),
+               _op("b", "furo", tipo="Diâmetro livre", diametro=6, z=10))
+    dxf = exportar(r.solido, "dxf", tmp_path / "d.dxf", "d", "Placa")
+    doc = ezdxf.readfile(dxf)
+    camadas = {e.dxf.layer for e in doc.modelspace()}
+    assert {"VISIVEL", "OCULTO", "TEXTO"} <= camadas
+    circulos = [e for e in doc.modelspace() if e.dxftype() == "CIRCLE"]
+    assert len(circulos) == 1 and circulos[0].dxf.radius == pytest.approx(3.1)       # o furo, visto de cima
+    textos = [e.dxf.text for e in doc.modelspace() if e.dxftype() == "TEXT"]
+    assert {"Frente", "Superior", "Lateral esquerda"} <= set(textos) and any("Placa" in t for t in textos)
+    xs = [p for e in doc.modelspace().query("LINE[layer=='VISIVEL']") for p in (e.dxf.start.x, e.dxf.end.x)]
+    assert max(xs) - min(xs) == pytest.approx(40 + max(12, 10) + 30, abs=0.01)       # frente + folga + lateral, 1:1
+    svg = exportar(r.solido, "svg", tmp_path / "d.svg", "d", "Placa").read_text()
+    assert 'width="' in svg and "mm" in svg.split("viewBox")[0] and 'id="oculto"' in svg

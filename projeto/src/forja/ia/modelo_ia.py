@@ -63,7 +63,9 @@ def _catalogo_texto() -> str:
                  "plano": (' ref: {"perfis": [...]} com perfis 2D fechados em (u, v) no plano do esboço, origem em (x, y, z),'
                            ' u = X local, v = Y local (sem giro, u = X e v = Y do mundo): {"tipo": "retangulo", "u", "v",'
                            ' "largura", "altura", "raio"} (centrado em u, v), {"tipo": "circulo", "u", "v", "diametro"},'
-                           ' {"tipo": "poligono", "pontos": [[u, v], ...], "raio"}. Perfil dentro de perfil vira furo.'
+                           ' {"tipo": "poligono", "pontos": [[u, v], ...], "raio"}, {"tipo": "regular", "u", "v", "lados", "diametro"'
+                           ' (pelos vértices), "giro"} (ex.: sextavado de porca), {"tipo": "oblongo", "u", "v",'
+                           ' "comprimento" (centro a centro), "largura", "giro"}. Perfil dentro de perfil vira furo.'
                            ' Use para formas que as primitivas não fazem (perfis em L, U, T, chapas recortadas, peças torneadas)')}.get(t.precisa or "", "")
         linhas.append(f"- {t.id}: {t.descricao} Params: {', '.join(ps)}.{extra}")
     return "\n".join(linhas)

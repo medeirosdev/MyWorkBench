@@ -10,14 +10,14 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import modelos, motor, registro
 from .checagens import ORIENTACOES
-from .exportar import FORMATOS, exportar, malha_web
+from .exportar import FORMATOS, NO_LUGAR, exportar, malha_web
 from .ia.provedores import PROVEDORES
 from .modelo import catalogo
 from .peca import ErroParametro
@@ -67,7 +67,7 @@ def estado():
         "materiais": [{"id": m.id, "nome": m.nome, "folga": m.folga, "nota": m.nota} for m in MATERIAIS.values()],
         "orientacoes": ["Automática", *ORIENTACOES],
         "impressora": IMPRESSORAS["generica"].__dict__,
-        "formatos": [{"id": k, "nome": v[0], "descricao": v[1]} for k, v in FORMATOS.items()],
+        "formatos": [{"id": k, "nome": v[0], "descricao": v[1], "grupo": v[3]} for k, v in FORMATOS.items()],
         "provedores": [{"id": p.id, "nome": p.nome, "disponivel": p.disponivel()} for p in PROVEDORES.values()],
     }
 
@@ -100,9 +100,10 @@ def exportar_modelo(p: PedidoExportar):
     if r.solido is None:
         raise HTTPException(422, "O modelo está vazio.")
     nome = modelos._slug(r.modelo["nome"])
-    solido = r.solido if p.formato == "step" else r.solido_impressao
+    solido = r.solido if p.formato in NO_LUGAR else r.solido_impressao
     with _occt:
-        arq = exportar(solido, p.formato, registro.RAIZ_PROJETO / "saida" / nome / f"{nome}.{p.formato}", nome)
+        arq = exportar(solido, p.formato, registro.RAIZ_PROJETO / "saida" / nome / f"{nome}.{p.formato}", nome,
+                       r.modelo["nome"])
     return FileResponse(arq, media_type=FORMATOS[p.formato][2], filename=arq.name)
 
 
@@ -155,6 +156,55 @@ def apagar_modelo(mid: str):
 
 
 # ---------------------------------------------------------------- peças da biblioteca
+class PedidoMiniatura(BaseModel):
+    imagem: str
+
+
+@app.put("/api/modelos/{mid}/miniatura")
+def salvar_miniatura(mid: str, p: PedidoMiniatura):
+    try:
+        modelos.salvar_miniatura(mid, p.imagem)
+    except FileNotFoundError:
+        raise HTTPException(404, "Modelo não encontrado.") from None
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {"ok": True}
+
+
+@app.get("/api/modelos/{mid}/miniatura")
+def ler_miniatura(mid: str):
+    try:
+        arq = modelos.miniatura(mid)
+    except ValueError:
+        raise HTTPException(404) from None
+    if not arq.exists():
+        raise HTTPException(404)
+    return FileResponse(arq, media_type="image/webp", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/modelos/{mid}/duplicar")
+def duplicar_modelo(mid: str):
+    try:
+        return {"id": modelos.duplicar(mid)}
+    except (OSError, ValueError):
+        raise HTTPException(404, "Modelo não encontrado.") from None
+
+
+@app.get("/api/arquivos")
+def listar_arquivos():
+    return modelos.listar_arquivos()
+
+
+@app.put("/api/arquivos")
+async def enviar_arquivo(nome: str, request: Request):
+    """Recebe um STEP (corpo cru) para a operação Importar. Devolve o nome guardado."""
+    corpo = await request.body()
+    try:
+        return {"nome": modelos.salvar_arquivo(nome, corpo)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
 @app.get("/api/pecas/{peca_id}")
 def peca(peca_id: str):
     try:

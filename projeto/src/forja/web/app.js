@@ -15,7 +15,7 @@ const st = {
   escolha: null,          // {tipo:'novo', op} | {tipo:'arestas'|'faces'|'esboco', id}
   esb: null,              // desenho em andamento no esboço: {id, ferr, pontos, sel, cursor, passo}
   desfazer: [], refazer: [], ultimaChave: null, ultimoTempo: 0,
-  seq: 0, tGerar: null, tSalvar: null, editorAssinatura: '', provedor: 'claude', ocupadoIA: false,
+  seq: 0, versao: 0, tGerar: null, tSalvar: null, salvarPendente: false, editorAssinatura: '', provedor: 'claude', ocupadoIA: false,
 };
 let vista;
 
@@ -63,12 +63,13 @@ function alterar(mudar, chave = null) {
   depoisDeMudar();
 }
 
-function depoisDeMudar({ reenquadrar = false } = {}) {
+function depoisDeMudar({ reenquadrar = false, salvar = true } = {}) {
+  st.versao++;
   if (st.sel && !st.doc.operacoes.some((o) => o.id === st.sel)) st.sel = null;
   desenharHistorico();
   desenharEditor();
   agendarGerar(reenquadrar);
-  agendarSalvar();
+  if (salvar) agendarSalvar();
   $('#desfazer').disabled = !st.desfazer.length;
   $('#refazer').disabled = !st.refazer.length;
   $('#material').value = st.doc.material;
@@ -97,20 +98,33 @@ function voltar(de, para) {
 function agendarSalvar() {
   clearTimeout(st.tSalvar);
   $('#salvo').textContent = '';
-  st.tSalvar = setTimeout(async () => {
-    try {
-      await api(`/api/modelos/${st.mid}`, { modelo: st.doc }, 'PUT');
-      $('#salvo').textContent = 'salvo';
-    } catch (e) {
-      $('#salvo').textContent = 'não salvou';
-      $('#salvo').title = e.message;
-    }
-  }, 700);
+  st.salvarPendente = true;
+  st.tSalvar = setTimeout(salvarAgora, 700);
+}
+
+// grava já (troca de modelo, janela fechando); `aoSair` usa keepalive para sobreviver ao fechamento
+async function salvarAgora({ aoSair = false } = {}) {
+  clearTimeout(st.tSalvar);
+  if (!st.salvarPendente || !st.mid) return;
+  st.salvarPendente = false;
+  const corpo = JSON.stringify({ modelo: st.doc });
+  try {
+    const r = await fetch(`/api/modelos/${st.mid}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: corpo, keepalive: aoSair });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+    if (!aoSair) { $('#salvo').textContent = 'salvo'; $('#salvo').title = ''; agendarMiniatura(); }
+  } catch (e) {
+    st.salvarPendente = true;
+    if (!aoSair) { $('#salvo').textContent = 'não salvou'; $('#salvo').title = String(e.message || e); }
+  }
 }
 
 // ---------------------------------------------------------------- modelos
 async function abrirModelo(mid) {
+  await salvarAgora();
   st.doc = await json(`/api/modelos/${encodeURIComponent(mid)}`);
+  st.doc.material ||= 'PETG';
+  st.doc.impressao ||= 'Automática';
+  st.doc.operacoes ||= [];
   st.doc.operacoes ||= [];
   st.mid = mid;
   st.sel = st.doc.operacoes.at(-1)?.id || null;
@@ -118,11 +132,12 @@ async function abrirModelo(mid) {
   localStorage.setItem('forja:modelo', mid);
   history.replaceState(null, '', `#modelo=${encodeURIComponent(mid)}`);
   sairEscolha(false);
-  depoisDeMudar({ reenquadrar: true });
+  depoisDeMudar({ reenquadrar: true, salvar: false });
   $('#salvo').textContent = '';
 }
 
 async function novoModelo(peca = null) {
+  await salvarAgora();
   const r = await json('/api/modelos', { nome: 'Modelo sem nome', peca });
   await atualizarEstado();
   await abrirModelo(r.id);
@@ -140,6 +155,7 @@ function agendarGerar(reenquadrar = false) {
 
 async function gerar(reenquadrar = false) {
   const seq = ++st.seq;
+  const versao = st.versao;
   const indicador = setTimeout(() => { $('#carregando').hidden = false; }, 180);
   // escolhendo arestas/faces de uma operação: mostra o modelo ANTES dela
   let doc = st.doc;
@@ -152,15 +168,19 @@ async function gerar(reenquadrar = false) {
     const r = await json('/api/modelo/gerar', { modelo: doc });
     if (seq !== st.seq) return;
     vista.definirMalha(r.malha, { reenquadrar });
+    if (st.corte) aplicarCorte();
     if (esc && esc.tipo !== 'novo') {
       if (esc.tipo !== 'esboco') vista.definirModo(esc.tipo, opPorId(esc.id)?.ref?.[esc.tipo] || []);
       return;
     }
     st.res = r;
     // adota os parâmetros normalizados (padrões preenchidos, faixas conferidas)
-    for (const o of r.modelo.operacoes) {
-      const meu = st.doc.operacoes.find((x) => x.id === o.id);
-      if (meu && meu.tipo === o.tipo) meu.params = { ...o.params };
+    // (só se nada mudou enquanto a resposta vinha: senão desfaria a edição mais nova)
+    if (versao === st.versao) {
+      for (const o of r.modelo.operacoes) {
+        const meu = st.doc.operacoes.find((x) => x.id === o.id);
+        if (meu && meu.tipo === o.tipo) meu.params = { ...o.params };
+      }
     }
     const vazio = !st.doc.operacoes.length;
     $('#vazio').hidden = !vazio || !!st.escolha;
@@ -248,6 +268,7 @@ function usarFerramenta(t) {
 }
 
 function entrarEscolha(id, tipo) {
+  if (st.medir) alternarMedir(false);
   st.escolha = { tipo, id };
   st.sel = id;
   marcarFerramenta(opPorId(id)?.tipo);
@@ -259,6 +280,7 @@ function entrarEscolha(id, tipo) {
 }
 
 function sairEscolha(regerar = true) {
+  if (st.medir) alternarMedir(false);
   const tinha = st.escolha;
   st.escolha = null;
   vista?.definirModo(null);
@@ -290,9 +312,9 @@ function aoEscolher(a) {
       id: novoId(), tipo: t.id, nome: '', ref: {}, ativo: true,
       params: { x: r1(a.ponto[0]), y: r1(a.ponto[1]), z: r1(a.ponto[2]), rx, ry, rz: 0 },
     };
+    if (a.tipo !== 'mesa') op.params.rz = rzEmPe(rx, ry);          // numa face em pé: "para cima" é para cima
     if (t.precisa === 'plano') {
       if (a.tipo === 'mesa') op.params = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };   // na mesa: u = X, v = Y
-      else op.params.rz = rzEmPe(rx, ry);
       op.ref = { perfis: [] };
     }
     sairEscolha(false);
@@ -317,17 +339,23 @@ function aoEscolher(a) {
 }
 
 // ---------------------------------------------------------------- esboço 2D
-const NOMES_PERFIL = { retangulo: 'Retângulo', circulo: 'Círculo', poligono: 'Polígono' };
+const NOMES_PERFIL = { retangulo: 'Retângulo', circulo: 'Círculo', poligono: 'Polígono', regular: 'Polígono regular', oblongo: 'Oblongo' };
+const ICONE_PERFIL = { retangulo: 'retangulo', circulo: 'circulo', poligono: 'linha', regular: 'regular', oblongo: 'oblongo' };
 const FERR_ESBOCO = [
   { id: 'linha', nome: 'Linha', tecla: 'L' }, { id: 'retangulo', nome: 'Retângulo', tecla: 'R' },
-  { id: 'circulo', nome: 'Círculo', tecla: 'C' }, { id: 'selecionar', nome: 'Selecionar', tecla: 'S' },
+  { id: 'circulo', nome: 'Círculo', tecla: 'C' }, { id: 'regular', nome: 'Polígono', tecla: 'P' },
+  { id: 'oblongo', nome: 'Oblongo', tecla: 'O' }, { id: 'selecionar', nome: 'Selecionar', tecla: 'S' },
 ];
 const DICA_ESBOCO = {
-  linha: 'clique os cantos; clique no primeiro ponto ou Enter fecha',
-  retangulo: 'clique dois cantos opostos',
-  circulo: 'clique o centro e depois a borda',
+  linha: 'clique os cantos ou digite o comprimento (25 ou 25@30°)',
+  retangulo: 'clique dois cantos ou digite 40x20',
+  circulo: 'clique o centro e a borda, ou digite o diâmetro',
+  regular: 'clique o centro e um vértice, ou digite o diâmetro',
+  oblongo: 'clique os dois centros, ou digite 20x6',
   selecionar: 'clique num perfil; Delete apaga',
 };
+const FORMATO_DIGITADO = { linha: 'comprimento[@ângulo]', retangulo: 'largura x altura', circulo: 'diâmetro',
+  regular: 'diâmetro', oblongo: 'comprimento x largura', selecionar: '' };
 
 function frameDe(o) {
   const p = o?.params || {};
@@ -345,12 +373,14 @@ function rzEmPe(rx, ry) {
 function entrarEsboco(id) {
   const o = opPorId(id);
   if (!o) return;
+  if (st.medir) alternarMedir(false);
   marcarFerramenta(null);
   mostrarDica(null);
   st.escolha = { tipo: 'esboco', id };
   st.sel = id;
   const passo = Number($('#esb-passo').value) || 1;
-  st.esb = { id, ferr: st.ultimaFerrEsboco || 'linha', pontos: [], sel: -1, cursor: null, passo, frame: JSON.stringify(frameDe(o)) };
+  st.esb = { id, ferr: st.ultimaFerrEsboco || 'linha', pontos: [], sel: -1, cursor: null, passo, digitado: '',
+    lados: st.esb?.lados || 6, largura: st.esb?.largura || 6, frame: JSON.stringify(frameDe(o)) };
   vista.iniciarEsboco(frameDe(o), { passo });
   marcarFerramenta('esboco');
   $('#barra-esboco').hidden = false;
@@ -369,6 +399,7 @@ function escolherFerrEsboco(f) {
   st.esb.ferr = f;
   st.ultimaFerrEsboco = f;
   st.esb.pontos = [];
+  st.esb.digitado = '';
   if (f !== 'selecionar') st.esb.sel = -1;
   atualizarBarraEsboco();
   desenharEsboco();
@@ -387,6 +418,11 @@ function desenharEsboco() {
     else {
       pts.push([pf.u, pf.v]);
       if (pf.tipo === 'retangulo') pts.push(...Vista.contorno({ ...pf, raio: 0 }));
+      if (pf.tipo === 'regular') pts.push(...Vista.contorno(pf));
+      if (pf.tipo === 'oblongo') {
+        const g = ((pf.giro || 0) * Math.PI) / 180, L = (pf.comprimento || 0) / 2;
+        pts.push([pf.u + L * Math.cos(g), pf.v + L * Math.sin(g)], [pf.u - L * Math.cos(g), pf.v - L * Math.sin(g)]);
+      }
     }
   }
   pts.push(...E.pontos);
@@ -401,14 +437,32 @@ function desenharEsboco() {
     else if (E.ferr === 'circulo') {
       prov = Vista.contorno({ tipo: 'circulo', u: a[0], v: a[1], diametro: 2 * Math.hypot(c.u - a[0], c.v - a[1]) });
       prov.push(prov[0]);
+    } else if (E.ferr === 'regular') {
+      prov = Vista.contorno(perfilRegular(a, [c.u, c.v]));
+      prov.push(prov[0]);
+    } else if (E.ferr === 'oblongo') {
+      prov = Vista.contorno(perfilOblongo(a, [c.u, c.v]));
+      prov.push(prov[0]);
     }
   }
   vista.desenharEsboco(perfis, { sel: E.sel, provisorio: prov });
   $('#esb-medida').textContent = medidaEsboco(c);
 }
 
+function perfilRegular(c, v) {
+  const d = Math.hypot(v[0] - c[0], v[1] - c[1]);
+  return { tipo: 'regular', u: c[0], v: c[1], lados: st.esb.lados, diametro: r4(2 * d),
+    giro: r4((Math.atan2(v[1] - c[1], v[0] - c[0]) * 180) / Math.PI) };
+}
+
+function perfilOblongo(a, b) {
+  return { tipo: 'oblongo', u: r4((a[0] + b[0]) / 2), v: r4((a[1] + b[1]) / 2), comprimento: r4(Math.hypot(b[0] - a[0], b[1] - a[1])),
+    largura: st.esb.largura, giro: r4((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI) };
+}
+
 function medidaEsboco(p) {
   const E = st.esb;
+  if (E.digitado) return `› ${E.digitado}  (${FORMATO_DIGITADO[E.ferr]}, Enter)`;
   if (!p) return DICA_ESBOCO[E.ferr];
   const f = (x) => fmt.format(Math.round(x * 100) / 100);
   if (E.pontos.length) {
@@ -418,7 +472,8 @@ function medidaEsboco(p) {
       return `${f(Math.hypot(du, dv))} mm · ${f((Math.atan2(dv, du) * 180) / Math.PI)}°`;
     }
     if (E.ferr === 'retangulo') return `${f(Math.abs(p.u - b[0]))} × ${f(Math.abs(p.v - b[1]))} mm`;
-    if (E.ferr === 'circulo') return `⌀ ${f(2 * Math.hypot(p.u - b[0], p.v - b[1]))} mm`;
+    if (E.ferr === 'circulo' || E.ferr === 'regular') return `⌀ ${f(2 * Math.hypot(p.u - b[0], p.v - b[1]))} mm`;
+    if (E.ferr === 'oblongo') return `${f(Math.hypot(p.u - b[0], p.v - b[1]))} mm entre centros`;
   }
   return `u ${f(p.u)} · v ${f(p.v)}`;
 }
@@ -440,6 +495,14 @@ function aoClicarEsboco(p) {
     if (E.pontos.length >= 3 && mesmoPonto(uv, E.pontos[0])) { fecharPoligono(); return; }
     if (E.pontos.length && mesmoPonto(uv, E.pontos.at(-1))) return;
     E.pontos.push(uv);
+  } else if (E.ferr === 'regular' || E.ferr === 'oblongo') {
+    if (!E.pontos.length) { E.pontos = [uv]; desenharEsboco(); return; }
+    const a = E.pontos[0];
+    E.pontos = [];
+    if (Math.hypot(uv[0] - a[0], uv[1] - a[1]) > 1e-6) {
+      adicionarPerfil(E.ferr === 'regular' ? perfilRegular(a, uv) : perfilOblongo(a, uv));
+      return;
+    }
   } else if (E.ferr === 'retangulo' || E.ferr === 'circulo') {
     if (!E.pontos.length) { E.pontos = [uv]; desenharEsboco(); return; }
     const a = E.pontos[0];
@@ -459,6 +522,55 @@ function aoClicarEsboco(p) {
     desenharEditor();
   }
   desenharEsboco();
+}
+
+// medida digitada: "25" (comprimento ou diâmetro), "25@30" (comprimento e ângulo), "40x20" (largura x altura)
+function aplicarDigitado() {
+  const E = st.esb;
+  const txt = E.digitado.replace(/,/g, '.').replace(/[×*]/g, 'x');
+  E.digitado = '';
+  const partes = txt.split(/[x@]/).filter((q) => q !== '');
+  const nums = partes.map(Number);
+  if (!nums.length || nums.some((n) => !Number.isFinite(n))) { desenharEsboco(); return; }
+  const c = E.cursor ? [E.cursor.u, E.cursor.v] : null;
+  const dirDe = (a) => {
+    const d = c ? [c[0] - a[0], c[1] - a[1]] : [1, 0];
+    const L = Math.hypot(d[0], d[1]);
+    return L > 1e-9 ? [d[0] / L, d[1] / L] : [1, 0];
+  };
+  const a = E.pontos[0] || null;
+  const ultimo = E.pontos.at(-1) || null;
+  const [n1, n2] = nums;
+  if (E.ferr === 'linha') {
+    if (!ultimo) { aoClicarEsboco({ u: r4(n1), v: r4(n2 ?? 0) }); return; }           // 1º ponto: "u x v"
+    let dir = dirDe(ultimo);
+    if (txt.includes('@') && n2 !== undefined) dir = [Math.cos((n2 * Math.PI) / 180), Math.sin((n2 * Math.PI) / 180)];
+    if (n1 <= 0) { desenharEsboco(); return; }
+    aoClicarEsboco({ u: r4(ultimo[0] + dir[0] * n1), v: r4(ultimo[1] + dir[1] * n1) });
+    return;
+  }
+  if (n1 <= 0 || (n2 !== undefined && n2 <= 0 && E.ferr !== 'linha')) { desenharEsboco(); return; }
+  if (E.ferr === 'retangulo') {
+    const w = n1, h = n2 ?? n1;
+    if (a) {
+      const sx = c && c[0] < a[0] ? -1 : 1, sy = c && c[1] < a[1] ? -1 : 1;
+      aoClicarEsboco({ u: r4(a[0] + sx * w), v: r4(a[1] + sy * h) });
+    } else adicionarPerfil({ tipo: 'retangulo', u: 0, v: 0, largura: r4(w), altura: r4(h), raio: 0 });
+    return;
+  }
+  const centro = a || [0, 0];
+  E.pontos = [];
+  if (E.ferr === 'circulo') adicionarPerfil({ tipo: 'circulo', u: centro[0], v: centro[1], diametro: r4(n1) });
+  else if (E.ferr === 'regular') {
+    const g = c && a ? (Math.atan2(c[1] - a[1], c[0] - a[0]) * 180) / Math.PI : 90;
+    adicionarPerfil({ tipo: 'regular', u: centro[0], v: centro[1], lados: E.lados, diametro: r4(n1), giro: r4(g) });
+  } else if (E.ferr === 'oblongo') {
+    if (n2 !== undefined) E.largura = r4(n2);
+    const dir = a ? dirDe(a) : [1, 0];
+    const meio = a ? [a[0] + (dir[0] * n1) / 2, a[1] + (dir[1] * n1) / 2] : [0, 0];
+    adicionarPerfil({ tipo: 'oblongo', u: r4(meio[0]), v: r4(meio[1]), comprimento: r4(n1), largura: E.largura,
+      giro: r4((Math.atan2(dir[1], dir[0]) * 180) / Math.PI) });
+  }
 }
 
 function fecharPoligono() {
@@ -531,12 +643,21 @@ function cartaoPerfil(id, pf, i) {
   if (pf.tipo === 'retangulo') {
     campos.push(campo('Larg.', pf.largura, (p, x) => { p.largura = x; }, 0.001), campo('Alt.', pf.altura, (p, x) => { p.altura = x; }, 0.001));
   }
-  if (pf.tipo === 'circulo') campos.push(campo('⌀', pf.diametro, (p, x) => { p.diametro = x; }, 0.001));
-  if (pf.tipo !== 'circulo') campos.push(campo('Raio', pf.raio || 0, (p, x) => { p.raio = x; }, 0));
+  if (pf.tipo === 'circulo' || pf.tipo === 'regular') campos.push(campo('⌀', pf.diametro, (p, x) => { p.diametro = x; }, 0.001));
+  if (pf.tipo === 'regular') {
+    campos.push(campo('Lados', pf.lados, (p, x) => { p.lados = Math.max(3, Math.min(64, Math.round(x))); st.esb && (st.esb.lados = p.lados); }, 3),
+      campo('Giro', pf.giro || 0, (p, x) => { p.giro = x; }));
+  }
+  if (pf.tipo === 'oblongo') {
+    campos.push(campo('Compr.', pf.comprimento, (p, x) => { p.comprimento = x; }, 0),
+      campo('Larg.', pf.largura, (p, x) => { p.largura = x; st.esb && (st.esb.largura = x); }, 0.001),
+      campo('Giro', pf.giro || 0, (p, x) => { p.giro = x; }));
+  }
+  if (pf.tipo === 'retangulo' || pf.tipo === 'poligono') campos.push(campo('Raio', pf.raio || 0, (p, x) => { p.raio = x; }, 0));
   const selecionado = st.esb?.id === id && st.esb.sel === i;
   const filhos = [
     el('div', { class: 'perfil-cab' },
-      el('span', { html: icone(pf.tipo === 'poligono' ? 'linha' : pf.tipo, 16), style: 'display:flex;flex:none' }),
+      el('span', { html: icone(ICONE_PERFIL[pf.tipo] || 'linha', 16), style: 'display:flex;flex:none' }),
       el('span', {}, `${NOMES_PERFIL[pf.tipo] || pf.tipo} ${i + 1}`),
       el('button', { type: 'button', class: 'op-acao', html: icone('lixo', 15), 'aria-label': `Apagar perfil ${i + 1}`,
         title: 'Apagar perfil', onclick: () => apagarPerfil(i) })),
@@ -738,8 +859,14 @@ function controle(p, valor, definir) {
 // ---------------------------------------------------------------- exportar
 function montarExportar() {
   const botao = $('#abrir-exportar'), menu = $('#menu-exportar');
-  menu.replaceChildren(...st.est.formatos.map((f) => el('button', { type: 'button', role: 'menuitem', onclick: () => baixar(f.id) },
-    el('span', { class: 'ext' }, f.nome), el('span', { class: 'desc' }, f.descricao))));
+  let grupo = null;
+  menu.replaceChildren(...st.est.formatos.flatMap((f) => {
+    const item = el('button', { type: 'button', role: 'menuitem', onclick: () => baixar(f.id) },
+      el('span', { class: 'ext' }, f.nome), el('span', { class: 'desc' }, f.descricao));
+    const novo = grupo !== null && f.grupo !== grupo;
+    grupo = f.grupo;
+    return novo ? [el('div', { class: 'menu-grupo', role: 'presentation' }, f.grupo), item] : [item];
+  }));
   const fechar = () => { menu.hidden = true; botao.setAttribute('aria-expanded', 'false'); };
   botao.addEventListener('click', (ev) => {
     ev.stopPropagation();
@@ -778,7 +905,7 @@ function abrirPaleta() {
   filtrarPaleta();
   $('#paleta-busca').focus();
 }
-const fecharPaleta = () => { $('#paleta').hidden = true; };
+const fecharPaleta = () => { $('#paleta').hidden = true; $('#paleta-busca').blur(); };   // sem isso o foco preso no campo bloqueia os atalhos
 
 function inserirPeca(p) {
   const op = { id: novoId(), tipo: 'peca', nome: p.nome, params: { peca: p.id }, ref: {}, ativo: true };
@@ -792,20 +919,41 @@ function filtrarPaleta() {
   const casa = (...t) => !q || t.join(' ').toLowerCase().includes(q);
   paletaItens = [
     ...(casa('novo modelo vazio') ? [{ secao: 'Ações', n: 'Novo modelo vazio', acao: () => novoModelo() }] : []),
+    ...(casa('importar arquivo step cad') ? [{ secao: 'Ações', n: 'Importar arquivo STEP…', d: 'Peça de outro CAD, para modificar aqui (ou arraste o arquivo para a vista)', acao: () => $('#arquivo-step').click() }] : []),
+    ...(casa('atalhos teclado ajuda') ? [{ secao: 'Ações', n: 'Atalhos do teclado', d: 'Tecla ?', acao: abrirAjuda }] : []),
     ...st.est.modelos.filter((m) => m.id !== st.mid && casa(m.nome)).map((m) => ({
-      secao: 'Meus modelos', n: m.nome, d: `${m.operacoes} ${m.operacoes === 1 ? 'operação' : 'operações'}`, acao: () => abrirModelo(m.id),
+      secao: 'Meus modelos', n: m.nome, d: `${m.operacoes} ${m.operacoes === 1 ? 'operação' : 'operações'} · ${quando(m.alterado)}`,
+      mini: m.miniatura ? `/api/modelos/${encodeURIComponent(m.id)}/miniatura?v=${m.miniatura}` : null, acao: () => abrirModelo(m.id),
     })),
     ...st.est.pecas.filter((p) => casa(p.nome, p.descricao, p.projeto)).map((p) => ({
       secao: 'Inserir peça da biblioteca', n: p.nome, d: p.descricao, acao: () => inserirPeca(p),
     })),
+    ...(casa('duplicar este modelo copia') ? [{ secao: 'Este modelo', n: 'Duplicar este modelo', d: 'Abre uma cópia para experimentar sem mexer no original', acao: duplicarModelo }] : []),
     ...(casa('apagar este modelo') ? [{ secao: 'Este modelo', n: 'Apagar este modelo', d: 'Vai para a lixeira (modelos/.lixeira)', acao: apagarModelo }] : []),
   ];
   paletaSel = 0;
   desenharPaleta();
 }
 
+function quando(t) {
+  const s = Date.now() / 1000 - t;
+  if (s < 60) return 'agora';
+  if (s < 3600) return `há ${Math.round(s / 60)} min`;
+  if (s < 86400) return `há ${Math.round(s / 3600)} h`;
+  return new Date(t * 1000).toLocaleDateString('pt-BR');
+}
+
+async function duplicarModelo() {
+  await salvarAgora();
+  const r = await json(`/api/modelos/${st.mid}/duplicar`, {});
+  await atualizarEstado();
+  await abrirModelo(r.id);
+}
+
 async function apagarModelo() {
   if (!window.confirm(`Apagar "${st.doc.nome}"? O arquivo vai para modelos/.lixeira.`)) return;
+  clearTimeout(st.tSalvar);
+  st.salvarPendente = false;            // senão o salvamento pendente recriaria o arquivo
   await api(`/api/modelos/${st.mid}`, undefined, 'DELETE');
   await atualizarEstado();
   const outro = st.est.modelos[0];
@@ -818,13 +966,19 @@ function desenharPaleta() {
   paletaItens.forEach((it, i) => {
     if (it.secao !== secao) { secao = it.secao; nos.push(el('li', { class: 'secao', role: 'presentation' }, secao)); }
     nos.push(el('li', { role: 'presentation' }, el('button', {
-      type: 'button', role: 'option', 'aria-selected': String(i === paletaSel),
+      type: 'button', role: 'option', 'aria-selected': String(i === paletaSel), 'data-i': i, class: it.mini ? 'com-mini' : null,
       onclick: () => { fecharPaleta(); it.acao(); },
-      onmousemove: () => { if (paletaSel !== i) { paletaSel = i; desenharPaleta(); } },
-    }, el('span', { class: 'n' }, it.n), it.d ? el('span', { class: 'd' }, it.d) : null)));
+      onmousemove: () => { if (paletaSel !== i) { paletaSel = i; marcarPaleta(false); } },
+    }, it.mini ? el('img', { class: 'mini', src: it.mini, alt: '', loading: 'lazy' }) : null,
+    el('span', { class: 'n' }, it.n), it.d ? el('span', { class: 'd' }, it.d) : null)));
   });
   $('#paleta-lista').replaceChildren(...nos);
-  $('#paleta-lista').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  marcarPaleta();
+}
+
+function marcarPaleta(rolar = true) {
+  $('#paleta-lista').querySelectorAll('button[role="option"]').forEach((b) => b.setAttribute('aria-selected', String(Number(b.dataset.i) === paletaSel)));
+  if (rolar) $('#paleta-lista').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
 }
 
 function montarPaleta() {
@@ -832,8 +986,8 @@ function montarPaleta() {
   $('#paleta').addEventListener('click', (ev) => { if (ev.target.id === 'paleta') fecharPaleta(); });
   $('#paleta-busca').addEventListener('input', filtrarPaleta);
   $('#paleta-busca').addEventListener('keydown', (ev) => {
-    if (ev.key === 'ArrowDown') { paletaSel = Math.min(paletaItens.length - 1, paletaSel + 1); desenharPaleta(); ev.preventDefault(); }
-    else if (ev.key === 'ArrowUp') { paletaSel = Math.max(0, paletaSel - 1); desenharPaleta(); ev.preventDefault(); }
+    if (ev.key === 'ArrowDown') { paletaSel = Math.min(paletaItens.length - 1, paletaSel + 1); marcarPaleta(); ev.preventDefault(); }
+    else if (ev.key === 'ArrowUp') { paletaSel = Math.max(0, paletaSel - 1); marcarPaleta(); ev.preventDefault(); }
     else if (ev.key === 'Enter') { const it = paletaItens[paletaSel]; if (it) { fecharPaleta(); it.acao(); } }
     else if (ev.key === 'Escape') fecharPaleta();
   });
@@ -883,7 +1037,10 @@ async function enviarIA(ev) {
     clearInterval(relogio);
     if (r.ok) {
       const n = r.tentativas.length;
-      alterar((d) => { d.operacoes = r.modelo.operacoes; if (!d.operacoes.length || d.nome === 'Modelo sem nome') d.nome = r.modelo.nome; });
+      alterar((d) => {
+        if (!d.operacoes.length || d.nome === 'Modelo sem nome') d.nome = r.modelo.nome || d.nome;
+        d.operacoes = r.modelo.operacoes;
+      });
       st.sel = st.doc.operacoes.at(-1)?.id || null;
       st.editorAssinatura = '';
       cartaoIA('Pronto', `${r.explicacao}${n > 1 ? ` (${n} tentativas)` : ''} Ctrl Z desfaz.`);
@@ -901,6 +1058,147 @@ async function enviarIA(ev) {
   }
 }
 
+// ---------------------------------------------------------------- inspeção: medir, corte, raio-X
+function descreverAlvo(a) {
+  const f = (x) => fmt.format(Math.round(x * 100) / 100);
+  const i = a.info || {};
+  if (a.tipo === 'vertice') return 'vértice';
+  if (a.tipo === 'aresta') {
+    if (i.t === 'círculo' && i.r) return `círculo ⌀ ${f(2 * i.r)} mm (centro)`;
+    return `${i.t || 'aresta'} · ${f(i.c || 0)} mm`;
+  }
+  if (i.t === 'cilindro' && i.r) return `cilindro ⌀ ${f(2 * i.r)} mm · ${f(i.a)} mm²`;
+  if (i.t === 'esfera' && i.r) return `esfera ⌀ ${f(2 * i.r)} mm`;
+  return `face ${i.t === 'plano' ? 'plana' : i.t || ''} · ${f(i.a || 0)} mm²`;
+}
+
+function alternarMedir(forcar) {
+  const ligar = forcar ?? !st.medir;
+  if (ligar && st.escolha) sairEscolha(true);
+  st.medir = ligar ? { alvos: [] } : null;
+  vista.definirModo(ligar ? 'medir' : null);
+  vista.desenharMedida(null);
+  mostrarDica(ligar ? '<b>Medir</b>: clique em vértices, arestas ou faces · círculo mede pelo centro · <kbd>Esc</kbd> sai' : null);
+  $('#bt-medir').setAttribute('aria-pressed', String(ligar));
+}
+
+function aoMedir(a) {
+  const M = st.medir;
+  if (!M) return;
+  if (M.alvos.length >= 2) M.alvos = [];
+  M.alvos.push(a);
+  vista.desenharMedida(M.alvos.map((x) => x.ponto));
+  const f = (x) => fmt.format(Math.round(x * 100) / 100);
+  if (M.alvos.length === 1) {
+    mostrarDica(`<span class="med">${descreverAlvo(a)}</span> <span class="sub">· clique o 2º ponto</span>`);
+    return;
+  }
+  const [p, q] = M.alvos;
+  const d = [q.ponto[0] - p.ponto[0], q.ponto[1] - p.ponto[1], q.ponto[2] - p.ponto[2]];
+  let principal = `${f(Math.hypot(...d))} mm`;
+  // duas faces planas paralelas: a distância que interessa é entre os planos
+  if (p.tipo === 'face' && q.tipo === 'face' && p.info?.t === 'plano' && q.info?.t === 'plano' && p.normal && q.normal) {
+    const dot = p.normal[0] * q.normal[0] + p.normal[1] * q.normal[1] + p.normal[2] * q.normal[2];
+    if (Math.abs(dot) > 0.9999) principal = `${f(Math.abs(d[0] * p.normal[0] + d[1] * p.normal[1] + d[2] * p.normal[2]))} mm entre as faces`;
+  }
+  mostrarDica(`<span class="med">${principal}</span> <span class="sub">· ΔX ${f(Math.abs(d[0]))} · ΔY ${f(Math.abs(d[1]))} · ΔZ ${f(Math.abs(d[2]))}</span>`);
+}
+
+function alternarCorte(forcar) {
+  const ligar = forcar ?? !st.corte;
+  st.corte = ligar ? (st.corte || st.ultimoCorte || { eixo: 'Y', t: 0.5, inverter: false }) : null;
+  if (!ligar) vista.definirCorte(null);
+  $('#painel-corte').hidden = !ligar;
+  $('#bt-corte').setAttribute('aria-pressed', String(ligar));
+  if (ligar) aplicarCorte();
+}
+
+function aplicarCorte() {
+  const c = st.corte;
+  if (!c) return;
+  st.ultimoCorte = c;
+  const b = vista.caixa;
+  const k = c.eixo.toLowerCase();
+  const lo = b ? b.min[k] : -50, hi = b ? b.max[k] : 50;
+  const pos = lo + (hi - lo) * c.t;
+  vista.definirCorte({ eixo: c.eixo, pos, inverter: c.inverter });
+  $('#corte-pos').value = c.t;
+  $('#corte-valor').textContent = `${c.eixo} ${fmt.format(Math.round(pos * 10) / 10)}`;
+  document.querySelectorAll('#corte-eixo button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.eixo === c.eixo)));
+  $('#corte-inverter').setAttribute('aria-pressed', String(c.inverter));
+}
+
+function alternarRaioX(forcar) {
+  st.raiox = forcar ?? !st.raiox;
+  vista.definirRaioX(st.raiox);
+  $('#bt-raiox').setAttribute('aria-pressed', String(st.raiox));
+}
+
+function montarInspecao() {
+  $('#bt-medir').insertAdjacentHTML('afterbegin', icone('regua'));
+  $('#bt-corte').insertAdjacentHTML('afterbegin', icone('corte'));
+  $('#bt-raiox').insertAdjacentHTML('afterbegin', icone('raiox'));
+  $('#corte-inverter').innerHTML = icone('inverter', 16);
+  $('#bt-medir').addEventListener('click', () => alternarMedir());
+  $('#bt-corte').addEventListener('click', () => alternarCorte());
+  $('#bt-raiox').addEventListener('click', () => alternarRaioX());
+  document.querySelectorAll('#corte-eixo button').forEach((b) => b.addEventListener('click', () => { st.corte.eixo = b.dataset.eixo; aplicarCorte(); }));
+  $('#corte-pos').addEventListener('input', (e) => { st.corte.t = Number(e.target.value); aplicarCorte(); });
+  $('#corte-inverter').addEventListener('click', () => { st.corte.inverter = !st.corte.inverter; aplicarCorte(); });
+  vista.aoMedir = aoMedir;
+}
+
+// miniatura do modelo para a paleta (depois de salvar, com a vista limpa)
+function agendarMiniatura() {
+  clearTimeout(st.tMini);
+  st.tMini = setTimeout(async () => {
+    if (!vista.malha || st.escolha || st.medir || st.corte || st.raiox || !st.mid) return;
+    try { await api(`/api/modelos/${st.mid}/miniatura`, { imagem: vista.miniatura() }, 'PUT'); } catch { /* sem miniatura, sem problema */ }
+  }, 1500);
+}
+
+// ---------------------------------------------------------------- importar STEP
+async function importarArquivo(arquivo) {
+  if (!arquivo) return;
+  if (!/\.(step|stp)$/i.test(arquivo.name)) { cartaoIA('Não importei', 'Só arquivos STEP (.step ou .stp). STL é malha de triângulos e não dá para furar ou filetar como sólido.', true); return; }
+  $('#carregando').hidden = false;
+  try {
+    const r = await fetch(`/api/arquivos?nome=${encodeURIComponent(arquivo.name)}`, { method: 'PUT', body: arquivo });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+    const { nome } = await r.json();
+    if (st.escolha) sairEscolha(false);
+    const op = { id: novoId(), tipo: 'importar', nome: arquivo.name.replace(/\.(step|stp)$/i, ''), params: { arquivo: nome }, ref: {}, ativo: true };
+    alterar((d) => d.operacoes.push(op));
+    st.sel = op.id;
+    depoisDeMudar({ reenquadrar: true });
+  } catch (e) {
+    cartaoIA('Não consegui importar', e.message, true);
+  } finally {
+    $('#carregando').hidden = true;
+  }
+}
+
+function montarImportar() {
+  const zona = document.querySelector('.vista');
+  let dentro = 0;
+  const temArquivo = (ev) => [...(ev.dataTransfer?.types || [])].includes('Files');
+  zona.addEventListener('dragenter', (ev) => { if (!temArquivo(ev)) return; dentro++; $('#soltar').hidden = false; });
+  zona.addEventListener('dragover', (ev) => { if (temArquivo(ev)) ev.preventDefault(); });
+  zona.addEventListener('dragleave', (ev) => { if (!temArquivo(ev)) return; if (--dentro <= 0) { dentro = 0; $('#soltar').hidden = true; } });
+  zona.addEventListener('drop', (ev) => {
+    if (!temArquivo(ev)) return;
+    ev.preventDefault();
+    dentro = 0;
+    $('#soltar').hidden = true;
+    importarArquivo(ev.dataTransfer.files[0]);
+  });
+  $('#arquivo-step').addEventListener('change', (e) => { importarArquivo(e.target.files[0]); e.target.value = ''; });
+}
+
+// ---------------------------------------------------------------- ajuda
+function abrirAjuda() { $('#ajuda').hidden = false; }
+function fecharAjuda() { $('#ajuda').hidden = true; }
+
 // ---------------------------------------------------------------- teclado
 function emCampo(ev) {
   const t = ev.target;
@@ -912,20 +1210,35 @@ function teclado(ev) {
   const k = ev.key.toLowerCase();
   if (ctrl && k === 'k') { ev.preventDefault(); $('#paleta').hidden ? abrirPaleta() : fecharPaleta(); return; }
   if (!$('#paleta').hidden) return;
+  if (!$('#ajuda').hidden) { if (ev.key === 'Escape' || ev.key === '?') { ev.preventDefault(); fecharAjuda(); } return; }
   if (st.escolha?.tipo === 'esboco' && st.esb && !ctrl && !emCampo(ev)) {
     const E = st.esb;
-    if (ev.key === 'Escape') { ev.preventDefault(); if (E.pontos.length) { E.pontos = []; desenharEsboco(); } else sairEscolha(); return; }
+    if (E.ferr !== 'selecionar' && /^[0-9.,]$/.test(ev.key) || (E.digitado && /^[x×*@-]$/i.test(ev.key))) {
+      ev.preventDefault();
+      E.digitado += ev.key.toLowerCase();
+      desenharEsboco();
+      return;
+    }
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      if (E.digitado) E.digitado = ''; else if (E.pontos.length) E.pontos = []; else { sairEscolha(); return; }
+      desenharEsboco();
+      return;
+    }
     if (ev.key === 'Enter') {
       ev.preventDefault();
-      if (E.ferr === 'linha' && E.pontos.length >= 3) fecharPoligono(); else if (!E.pontos.length) sairEscolha();
+      if (E.digitado) aplicarDigitado();
+      else if (E.ferr === 'linha' && E.pontos.length >= 3) fecharPoligono(); else if (!E.pontos.length) sairEscolha();
       return;
     }
     if (ev.key === 'Backspace' || ev.key === 'Delete') {
       ev.preventDefault();
-      if (E.pontos.length) { E.pontos.pop(); desenharEsboco(); } else if (E.sel >= 0) apagarPerfil(E.sel);
+      if (E.digitado) E.digitado = E.digitado.slice(0, -1);
+      else if (E.pontos.length) E.pontos.pop(); else if (E.sel >= 0) { apagarPerfil(E.sel); return; }
+      desenharEsboco();
       return;
     }
-    const atalho = { l: 'linha', r: 'retangulo', c: 'circulo', s: 'selecionar' }[k];
+    const atalho = { l: 'linha', r: 'retangulo', c: 'circulo', p: 'regular', o: 'oblongo', s: 'selecionar' }[k];
     if (atalho) { ev.preventDefault(); escolherFerrEsboco(atalho); return; }
   }
   if (ctrl && k === 'z' && !emCampo(ev)) { ev.preventDefault(); ev.shiftKey ? voltar(st.refazer, st.desfazer) : voltar(st.desfazer, st.refazer); return; }
@@ -933,7 +1246,14 @@ function teclado(ev) {
   if (ctrl && k === 'd' && st.sel && !emCampo(ev)) { ev.preventDefault(); duplicarOp(st.sel); return; }
   if (ev.key === 'Escape') {
     if (st.escolha) { ev.preventDefault(); sairEscolha(); }
+    else if (st.medir) { ev.preventDefault(); alternarMedir(false); }
+    else if (st.corte) { ev.preventDefault(); alternarCorte(false); }
     return;
+  }
+  if (!ctrl && !ev.altKey && !emCampo(ev)) {
+    if (ev.key === '?') { ev.preventDefault(); abrirAjuda(); return; }
+    const f = { m: alternarMedir, c: alternarCorte, x: alternarRaioX }[k];
+    if (f && !ev.shiftKey) { ev.preventDefault(); f(); return; }
   }
   if (ev.key === 'Enter' && st.escolha && st.escolha.tipo !== 'novo' && !emCampo(ev)) { ev.preventDefault(); sairEscolha(); return; }
   if ((ev.key === 'Delete' || ev.key === 'Backspace') && st.sel && !emCampo(ev)) { ev.preventDefault(); apagarOp(st.sel); }
@@ -964,11 +1284,16 @@ async function iniciar() {
   $('#nome-modelo').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
   $('#ia-form').addEventListener('submit', enviarIA);
   document.addEventListener('keydown', teclado);
+  window.addEventListener('pagehide', () => salvarAgora({ aoSair: true }));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') salvarAgora(); });
   desenharFerramentas();
   montarProvedores();
   montarExportar();
   montarPaleta();
   montarBarraEsboco();
+  montarInspecao();
+  montarImportar();
+  $('#ajuda').addEventListener('click', (ev) => { if (ev.target.id === 'ajuda') fecharAjuda(); });
 
   const pedido = new URLSearchParams(location.hash.slice(1)).get('modelo') || localStorage.getItem('forja:modelo');
   const ids = st.est.modelos.map((m) => m.id);

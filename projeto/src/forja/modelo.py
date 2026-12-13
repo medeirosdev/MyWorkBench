@@ -24,6 +24,8 @@ origem no ponto de inserção, plano girado por rx, ry, rz):
     {"tipo": "retangulo", "u": 0, "v": 0, "largura": 20, "altura": 10, "raio": 0}
     {"tipo": "circulo", "u": 0, "v": 0, "diametro": 8}
     {"tipo": "poligono", "pontos": [[0, 0], [20, 0], [0, 15]], "raio": 0}
+    {"tipo": "regular", "u": 0, "v": 0, "lados": 6, "diametro": 8, "giro": 0}       (diâmetro pelos vértices)
+    {"tipo": "oblongo", "u": 0, "v": 0, "comprimento": 12, "largura": 4, "giro": 0}  (centro a centro)
 Perfil dentro de perfil vira furo (par/ímpar). O perfil é extrudado ou revolvido.
 
 Referências a arestas e faces (filete, chanfro, casca) são guardadas como pontos.
@@ -40,8 +42,10 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Callable
 
-from build123d import (Align, Axis, Box, Circle, Cone, Cylinder, Plane, Polygon, Pos, Rectangle, RectangleRounded, Rot,
-                       Sphere, SlotCenterToCenter, Text, Vector, chamfer, extrude, fillet, mirror, offset, revolve)
+from build123d import (Align, Axis, Box, Circle, Cone, Cylinder, Plane, Polygon, Pos, Rectangle, RectangleRounded,
+                       RegularPolygon, Rot,
+                       Sphere, SlotCenterToCenter, Text, Vector, chamfer, extrude, fillet, import_step, mirror, offset,
+                       revolve, scale)
 
 from . import registro
 from .biblioteca import furo_cabeca, furo_inserto, furo_passante, alojamento_porca, PARAFUSOS
@@ -153,7 +157,7 @@ tipo(TipoOp("esfera", "Esfera", "Sólidos", "esfera", "Esfera centrada no ponto 
 
 
 # Esboço ----------------------------------------------------------------------
-TIPOS_PERFIL = ("retangulo", "circulo", "poligono")
+TIPOS_PERFIL = ("retangulo", "circulo", "poligono", "regular", "oblongo")
 MAX_PERFIS, MAX_PONTOS = 200, 1000
 
 
@@ -182,6 +186,19 @@ def _face_perfil(pf: dict):
         return Pos(_num(pf, "u", 0), _num(pf, "v", 0)) * f
     if t == "circulo":
         return Pos(_num(pf, "u", 0), _num(pf, "v", 0)) * Circle(_num(pf, "diametro", positivo=True) / 2)
+    if t == "regular":
+        lados = int(round(_num(pf, "lados", 6)))
+        if not 3 <= lados <= 64:
+            raise ErroOperacao("o polígono regular precisa ter de 3 a 64 lados.")
+        f = RegularPolygon(_num(pf, "diametro", positivo=True) / 2, lados, rotation=_num(pf, "giro", 0), align=None)
+        return Pos(_num(pf, "u", 0), _num(pf, "v", 0)) * f
+    if t == "oblongo":
+        comp, larg = _num(pf, "comprimento", 0), _num(pf, "largura", positivo=True)
+        if comp < 0:
+            raise ErroOperacao("o comprimento do oblongo não pode ser negativo.")
+        f = (SlotCenterToCenter(comp, larg, rotation=_num(pf, "giro", 0)) if comp > 1e-9
+             else Circle(larg / 2))
+        return Pos(_num(pf, "u", 0), _num(pf, "v", 0)) * f
     if t == "poligono":
         pts = []
         for q in pf.get("pontos") or []:
@@ -313,8 +330,65 @@ tipo(TipoOp("peca", "Peça da biblioteca", "Sólidos", "peca",
             "Uma peça paramétrica da biblioteca, que pode ser alterada pelas operações seguintes.",
             _params_peca, ferramenta=_ferramenta_peca))
 
+# Importar STEP -----------------------------------------------------------------
+_importados: "OrderedDict[tuple, object]" = OrderedDict()
+
+
+def _ler_step(nome: str):
+    from . import modelos
+    try:
+        caminho = modelos.caminho_arquivo(nome)
+    except ValueError as exc:
+        raise ErroOperacao(str(exc)) from None
+    if not caminho.is_file():
+        raise ErroOperacao(f"o arquivo {nome} não está mais em {modelos.ARQUIVOS}.")
+    chave = (str(caminho), caminho.stat().st_mtime)
+    if chave not in _importados:
+        forma = import_step(str(caminho))
+        solidos = forma.solids()
+        if not solidos:
+            raise ErroOperacao("o STEP não tem nenhum sólido fechado (só superfícies ou arames).")
+        _importados[chave] = forma if len(solidos) > 1 else solidos[0]
+        if len(_importados) > 8:
+            _importados.popitem(last=False)
+    return _importados[chave]
+
+
+def _params_importar(v, ops):
+    from . import modelos
+    nomes = modelos.listar_arquivos()
+    atual = v.get("arquivo") if v.get("arquivo") in nomes else (nomes[-1] if nomes else "")
+    return [Param("arquivo", "Arquivo", atual, opcoes=nomes or [""], unidade="", grupo="Importar",
+                  ajuda="Arraste um .step para a vista para importar outro."),
+            Param("escala", "Escala", 1.0, min=0.001, max=1000, passo=0.01, unidade="×", grupo="Importar",
+                  ajuda="Use 25,4 se o arquivo estiver em polegadas."),
+            Param("origem", "Origem", "Centro na mesa", opcoes=["Centro na mesa", "Do arquivo"], unidade="",
+                  grupo="Importar"),
+            _modo(), *_posicao()]
+
+
+def _ferramenta_importar(v, ref, ctx):
+    if not v["arquivo"]:
+        raise ErroOperacao("nenhum arquivo STEP importado ainda: arraste um .step para a vista.")
+    forma = _ler_step(v["arquivo"])
+    if abs(v["escala"] - 1) > 1e-12:
+        k = v["escala"]
+        antes = forma.bounding_box().min
+        forma = scale(forma, k)
+        depois = forma.bounding_box().min          # escala em torno da origem do arquivo
+        forma = Pos(antes.X * k - depois.X, antes.Y * k - depois.Y, antes.Z * k - depois.Z) * forma
+    if v["origem"] == "Centro na mesa":
+        bb = forma.bounding_box()
+        forma = Pos(-bb.center().X, -bb.center().Y, -bb.min.Z) * forma
+    return _colocar(forma, v), v["modo"]
+
+
+tipo(TipoOp("importar", "Importar STEP", "Sólidos", "importar",
+            "Uma peça de outro CAD (STEP), que pode ser furada, cortada e arredondada pelas operações seguintes.",
+            _params_importar, ferramenta=_ferramenta_importar))
+
 # Recursos ---------------------------------------------------------------------
-TIPOS_FURO = ["Cabeça rebaixada", "Passante", "Porca", "Inserto"]
+TIPOS_FURO = ["Cabeça rebaixada", "Passante", "Porca", "Inserto", "Diâmetro livre"]
 
 
 def _ferramenta_furo(v, ref, ctx):
@@ -326,18 +400,28 @@ def _ferramenta_furo(v, ref, ctx):
         f = furo_passante(v["rosca"], comp, ctx.material.folga / 2)
     elif t == "Porca":
         f = alojamento_porca(v["rosca"], ctx.material.folga) + furo_passante(v["rosca"], comp, ctx.material.folga / 2)
+    elif t == "Diâmetro livre":
+        f = Cylinder(v["diametro"] / 2 + ctx.material.folga / 2, comp, align=(Align.CENTER, Align.CENTER, Align.MAX))
     else:
         f = furo_inserto(v["rosca"])
     return _colocar(f, v), "Remover"
 
 
-tipo(TipoOp("furo", "Furo", "Recursos", "furo", "Furo para parafuso, porca ou inserto, entrando pela face clicada.",
-            lambda v, ops: [Param("rosca", "Rosca", "M4", opcoes=list(PARAFUSOS), unidade="", grupo="Furo"),
-                            Param("tipo", "Tipo", "Cabeça rebaixada", opcoes=TIPOS_FURO, unidade="", grupo="Furo"),
-                            Param("profundidade", "Profundidade", 0.0, min=0, max=2000, passo=0.5, grupo="Furo",
-                                  ajuda="0 = atravessa a peça."),
-                            *_posicao()],
-            ferramenta=_ferramenta_furo, precisa="face"))
+def _params_furo(v, ops):
+    livre = v.get("tipo") == "Diâmetro livre"
+    lista = [Param("tipo", "Tipo", "Cabeça rebaixada", opcoes=TIPOS_FURO, unidade="", grupo="Furo")]
+    if livre:
+        lista.append(Param("diametro", "Diâmetro", 5, min=0.2, max=500, passo=0.1, grupo="Furo",
+                           ajuda="Medida nominal; a folga do material é somada."))
+    else:
+        lista.append(Param("rosca", "Rosca", "M4", opcoes=list(PARAFUSOS), unidade="", grupo="Furo"))
+    return lista + [Param("profundidade", "Profundidade", 0.0, min=0, max=2000, passo=0.5, grupo="Furo",
+                          ajuda="0 = atravessa a peça."), *_posicao()]
+
+
+tipo(TipoOp("furo", "Furo", "Recursos", "furo",
+            "Furo para parafuso, porca, inserto ou de diâmetro livre, entrando pela face clicada.",
+            _params_furo, ferramenta=_ferramenta_furo, precisa="face"))
 
 
 def _ferramenta_rasgo(v, ref, ctx):
@@ -559,6 +643,12 @@ CACHE_MAX = 256
 
 def _chave_op(op: dict) -> str:
     extra = ""
+    if op.get("tipo") == "importar":
+        try:
+            from . import modelos
+            extra = str(modelos.caminho_arquivo(op["params"].get("arquivo", "")).stat().st_mtime)
+        except Exception:
+            extra = "?"
     if op.get("tipo") == "peca":
         try:
             extra = str(registro.obter(op["params"].get("peca", "")).arquivo.stat().st_mtime)

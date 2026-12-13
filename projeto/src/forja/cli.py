@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from . import motor, registro
-from .exportar import FORMATOS, exportar
+from .exportar import FORMATOS, NO_LUGAR, exportar
 from .registro import RAIZ_PROJETO
 
 
@@ -63,8 +63,8 @@ def cmd_build(a):
     r = motor.gerar(peca, _params(a.param), a.material)
     pasta = Path(a.saida or RAIZ_PROJETO / "saida" / peca.id)
     for fmt in a.formatos.split(","):
-        solido = r.solido if fmt == "step" else r.solido_impressao
-        print(exportar(solido, fmt, pasta / f"{peca.id}.{fmt}", peca.id))
+        solido = r.solido if fmt in NO_LUGAR else r.solido_impressao
+        print(exportar(solido, fmt, pasta / f"{peca.id}.{fmt}", peca.id, peca.nome))
     for c in r.checagens:
         if c.nivel != "ok":
             print(f"  [{c.nivel}] {c.texto}")

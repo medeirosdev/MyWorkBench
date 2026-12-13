@@ -30,14 +30,18 @@ export class Vista {
     this.canvas = canvas;
     this.gizmo = gizmo;
     this.vista = 'iso';
-    this.modo = null;               // null | 'ponto' | 'face' | 'arestas' | 'faces' | 'esboco'
+    this.modo = null;               // null | 'ponto' | 'face' | 'arestas' | 'faces' | 'esboco' | 'medir'
     this.aoEscolher = () => {};
     this.aoMoverEsboco = () => {};
     this.aoClicarEsboco = () => {};
+    this.aoMedir = () => {};
     this.esb = null;                // estado do modo esboço
     this.escolhidas = [];           // pontos (arestas ou faces) já escolhidos, para destacar
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+    this.renderer.localClippingEnabled = true;
+    this.corte = null;              // {eixo, pos, inverter}
+    this.planosCorte = [];
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(0x101114);
     this.cena = new THREE.Scene();
@@ -66,6 +70,8 @@ export class Vista {
     this.matPeca = new THREE.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.55, metalness: 0,
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
     this.matAresta = new THREE.LineBasicMaterial({ color: 0x0b0c0e });
+    // o lado de dentro da peça, visível só quando há corte: aparece em brasa escura, como a face cortada
+    this.matVerso = new THREE.MeshBasicMaterial({ color: 0x9a4a1f, side: THREE.BackSide });
     this.matFace = new THREE.MeshBasicMaterial({ color: BRASA, transparent: true, opacity: 0.28, depthTest: true,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     this.matLinha = new THREE.LineBasicMaterial({ color: BRASA, depthTest: false });
@@ -114,7 +120,7 @@ export class Vista {
   }
 
   definirMalha(malha, { reenquadrar = false } = {}) {
-    for (const f of [...this.grupo.children]) { f.geometry.dispose(); this.grupo.remove(f); }
+    for (const f of [...this.grupo.children]) { f.geometry.dispose(); this.grupo.remove(f); }   // dispose repetido é inócuo
     this.malha = malha;
     this.caixa = null;
     if (malha) {
@@ -127,12 +133,15 @@ export class Vista {
       ar.setAttribute('position', new THREE.Float32BufferAttribute(malha.arestas, 3));
       this.objPeca = new THREE.Mesh(geo, this.matPeca);
       this.objArestas = new THREE.LineSegments(ar, this.matAresta);
-      this.grupo.add(this.objPeca, this.objArestas);
+      this.objVerso = new THREE.Mesh(geo, this.matVerso);
+      this.objVerso.visible = !!this.corte;
+      this.grupo.add(this.objPeca, this.objVerso, this.objArestas);
       this.caixa = geo.boundingBox;
       this.prefFaces = prefixos(malha.faces_n);
       this.prefArestas = prefixos(malha.arestas_n);
+      this._vertices = null;
     } else {
-      this.objPeca = this.objArestas = null;
+      this.objPeca = this.objArestas = this.objVerso = null;
     }
     this._desenharEscolhidas();
     if (reenquadrar) this.enquadrar(this.vista, false);
@@ -155,13 +164,13 @@ export class Vista {
     if (this.modo === 'arestas') {
       if (!this.objArestas) return null;
       this.raio.params.Line.threshold = this.camera.position.distanceTo(this.controles.target) * 0.008;
-      const hit = this.raio.intersectObject(this.objArestas)[0];
+      const hit = this.raio.intersectObject(this.objArestas).find((h) => this._visivel(h.point));
       if (!hit) return null;
       const aresta = indiceDe(this.prefArestas, Math.floor(hit.index / 2));
       const m = this.malha.arestas_meio;
       return { tipo: 'aresta', aresta, ponto: [m[aresta * 3], m[aresta * 3 + 1], m[aresta * 3 + 2]] };
     }
-    const hit = this.objPeca ? this.raio.intersectObject(this.objPeca)[0] : null;
+    const hit = this.objPeca ? this.raio.intersectObject(this.objPeca).find((h) => this._visivel(h.point)) : null;
     if (hit) {
       const n = hit.face.normal.clone().normalize();
       return { tipo: 'face', face: indiceDe(this.prefFaces, hit.faceIndex), ponto: hit.point.toArray(), normal: n.toArray() };
@@ -175,6 +184,15 @@ export class Vista {
 
   _mover(e) {
     if (!this.modo) return;
+    if (this.modo === 'medir') {
+      this._limparHover();
+      const a = this._alvoMedida(e);
+      if (!a) return;
+      if (a.aresta !== undefined) this._hoverAresta = this._linhasAresta(a.aresta, 0.7);
+      else if (a.face !== undefined) this._hoverFace = this._faceMalha(a.face);
+      this._marcar(a.ponto, a.normal);
+      return;
+    }
     if (this.modo === 'esboco') {
       const uv = this._uvDoEvento(e);
       if (!uv) return;
@@ -203,6 +221,11 @@ export class Vista {
 
   _clicar(e) {
     if (!this.modo) return;
+    if (this.modo === 'medir') {
+      const a = this._alvoMedida(e);
+      if (a) this.aoMedir(a);
+      return;
+    }
     if (this.modo === 'esboco') {
       const uv = this._uvDoEvento(e);
       if (uv) this.aoClicarEsboco(this._encaixarEsboco(uv[0], uv[1]));
@@ -273,6 +296,131 @@ export class Vista {
         if (melhor >= 0) this._escolhidasObj.push(this._faceMalha(indiceDe(this.prefFaces, melhor)));
       }
     }
+  }
+
+  // ---------- corte, raio-X e medida
+  _visivel(p) {
+    return this.planosCorte.every((pl) => pl.distanceToPoint(p) >= -1e-6);
+  }
+
+  definirCorte(corte) {
+    this.corte = corte;
+    this.planosCorte = [];
+    if (corte) {
+      const n = new THREE.Vector3(...{ X: [-1, 0, 0], Y: [0, -1, 0], Z: [0, 0, -1] }[corte.eixo]);
+      if (corte.inverter) n.negate();
+      this.planosCorte = [new THREE.Plane(n, corte.inverter ? -corte.pos : corte.pos)];
+    }
+    for (const m of [this.matPeca, this.matAresta, this.matVerso, this.matFace]) {
+      m.clippingPlanes = this.planosCorte;
+      m.needsUpdate = true;
+    }
+    if (this.objVerso) this.objVerso.visible = !!corte;
+  }
+
+  definirRaioX(ligado) {
+    this.matPeca.transparent = ligado;
+    this.matPeca.opacity = ligado ? 0.28 : 1;
+    this.matPeca.depthWrite = !ligado;
+    this.matPeca.needsUpdate = true;
+  }
+
+  _marcar(ponto, normal) {
+    const n = new THREE.Vector3(...(normal || [0, 0, 1]));
+    if (n.lengthSq() < 1e-9) n.set(0, 0, 1);
+    n.normalize();
+    this.marcador.position.set(...ponto).addScaledVector(n, 0.05);
+    this.marcador.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+    const s = this.camera.position.distanceTo(this.controles.target) / 220;
+    this.marcador.scale.setScalar(Math.max(0.4, s));
+    this.marcador.visible = true;
+  }
+
+  // vértice (perto do cursor) > aresta (círculo vale pelo centro) > face
+  _alvoMedida(e) {
+    if (!this.malha) return null;
+    const r = this.canvas.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const ndc = new THREE.Vector2((mx / r.width) * 2 - 1, -(my / r.height) * 2 + 1);
+    this.raio.setFromCamera(ndc, this.camera);
+    const faceHit = this.objPeca ? this.raio.intersectObject(this.objPeca).find((h) => this._visivel(h.point)) : null;
+    const prof = faceHit ? faceHit.distance : Infinity;
+    // vértices
+    if (!this._vertices) {
+      const a = this.malha.arestas, pf = this.prefArestas, vs = [];
+      for (let i = 0; i < pf.length - 1; i++) {
+        const ini = pf[i] * 6, fim = (pf[i + 1] - 1) * 6 + 3;
+        const p0 = [a[ini], a[ini + 1], a[ini + 2]], p1 = [a[fim], a[fim + 1], a[fim + 2]];
+        // aresta fechada (círculo inteiro): o "vértice" é só a emenda, não um canto de verdade
+        if (Math.abs(p0[0] - p1[0]) + Math.abs(p0[1] - p1[1]) + Math.abs(p0[2] - p1[2]) < 1e-6) continue;
+        vs.push(p0, p1);
+      }
+      const unicos = [];
+      for (const v of vs) if (!unicos.some((u) => Math.abs(u[0] - v[0]) + Math.abs(u[1] - v[1]) + Math.abs(u[2] - v[2]) < 1e-4)) unicos.push(v);
+      this._vertices = unicos;
+    }
+    let melhor = null, dmin = 10;
+    const p = new THREE.Vector3();
+    for (const v of this._vertices) {
+      p.set(...v);
+      if (!this._visivel(p)) continue;
+      const dist = this.camera.position.distanceTo(p);
+      if (dist > prof + 0.5) continue;                    // atrás da superfície
+      p.project(this.camera);
+      const d = Math.hypot(((p.x + 1) / 2) * r.width - mx, ((1 - p.y) / 2) * r.height - my);
+      if (d < dmin) { dmin = d; melhor = v; }
+    }
+    if (melhor) return { tipo: 'vertice', ponto: melhor, normal: faceHit?.face.normal.toArray(), rotulo: 'vértice' };
+    // arestas
+    this.raio.params.Line.threshold = this.camera.position.distanceTo(this.controles.target) * 0.006;
+    const ah = this.raio.intersectObject(this.objArestas).find((h) => this._visivel(h.point) && h.distance <= prof + 0.5);
+    if (ah) {
+      const i = indiceDe(this.prefArestas, Math.floor(ah.index / 2));
+      const info = this.malha.arestas_info?.[i] || {};
+      if (info.t === 'círculo' && info.o) return { tipo: 'aresta', aresta: i, ponto: info.o, info, normal: faceHit?.face.normal.toArray() };
+      return { tipo: 'aresta', aresta: i, ponto: ah.point.toArray(), info, normal: faceHit?.face.normal.toArray() };
+    }
+    if (faceHit) {
+      const f = indiceDe(this.prefFaces, faceHit.faceIndex);
+      return { tipo: 'face', face: f, ponto: faceHit.point.toArray(), normal: faceHit.face.normal.toArray(), info: this.malha.faces_info?.[f] || {} };
+    }
+    return null;
+  }
+
+  desenharMedida(pontos) {
+    if (this._medida) { this._medida.traverse((o) => o.geometry?.dispose()); this.cena.remove(this._medida); this._medida = null; }
+    if (!pontos?.length) return;
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: BRASA, depthTest: false });
+    const s = Math.max(0.25, this.camera.position.distanceTo(this.controles.target) / 300);
+    for (const q of pontos) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(s, 16, 12), mat);
+      m.position.set(...q);
+      m.renderOrder = 12;
+      g.add(m);
+    }
+    if (pontos.length === 2) {
+      const geo = new THREE.BufferGeometry().setFromPoints(pontos.map((q) => new THREE.Vector3(...q)));
+      const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: BRASA, depthTest: false }));
+      l.renderOrder = 12;
+      g.add(l);
+    }
+    this._medida = g;
+    this.cena.add(g);
+  }
+
+  // imagem da vista atual (miniatura do modelo)
+  miniatura(tam = 160) {
+    const c = document.createElement('canvas');
+    c.width = tam; c.height = Math.round(tam * 0.75);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#101114';
+    ctx.fillRect(0, 0, c.width, c.height);
+    const src = this.renderer.domElement;
+    const k = Math.min(src.width / c.width, src.height / c.height);
+    const w = c.width * k, h = c.height * k;
+    ctx.drawImage(src, (src.width - w) / 2, (src.height - h) / 2, w, h, 0, 0, c.width, c.height);
+    return c.toDataURL('image/webp', 0.8);
   }
 
   // ---------- esboço 2D: desenho no plano local (u, v) de uma operação
@@ -409,6 +557,22 @@ export class Vista {
   }
 
   static contorno(pf) {
+    const D = Math.PI / 180;
+    if (pf.tipo === 'regular') {
+      const n = Math.max(3, Math.min(64, Math.round(pf.lados || 6))), r = (pf.diametro || 0) / 2, g = (pf.giro || 0) * D;
+      return Array.from({ length: n }, (_, k) => [pf.u + r * Math.cos(g + (k * 2 * Math.PI) / n), pf.v + r * Math.sin(g + (k * 2 * Math.PI) / n)]);
+    }
+    if (pf.tipo === 'oblongo') {
+      const L = (pf.comprimento || 0) / 2, r = (pf.largura || 0) / 2, g = (pf.giro || 0) * D;
+      const c = Math.cos(g), s = Math.sin(g), pts = [];
+      for (const [lado, a0] of [[1, -90], [-1, 90]]) {
+        for (let i = 0; i <= 16; i++) {
+          const a = (a0 + (i / 16) * 180) * D, x = lado * L + r * Math.cos(a), y = r * Math.sin(a);
+          pts.push([pf.u + x * c - y * s, pf.v + x * s + y * c]);
+        }
+      }
+      return pts;
+    }
     if (pf.tipo === 'circulo') {
       const r = pf.diametro / 2;
       return Array.from({ length: 72 }, (_, i) => [pf.u + r * Math.cos((i / 72) * 2 * Math.PI), pf.v + r * Math.sin((i / 72) * 2 * Math.PI)]);

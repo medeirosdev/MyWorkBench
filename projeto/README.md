@@ -5,6 +5,7 @@ Modelador de peças, suportes e adaptadores 3D. Você cria do zero ou parte de u
 
 - **STEP**: sólido editável em SolidWorks, Fusion, FreeCAD e Inventor;
 - **3MF / STL**: para o fatiador, já na orientação de impressão e com checagens de imprimibilidade;
+- **DXF / SVG**: desenho 2D com três vistas em escala 1:1 (1º diedro), para corte a laser, CNC ou para imprimir;
 - **AI Assist**: você descreve a peça ou a mudança, e o Claude CLI ou o `agy` devolve o histórico de operações. A forja recalcula, checa e devolve os erros para a IA corrigir.
 
 O kernel é o [build123d](https://github.com/gumyr/build123d), sobre OpenCASCADE.
@@ -13,7 +14,7 @@ O planejamento está em [../planejamento/](../planejamento/) e o sistema visual 
 ## Programa (executável)
 
 ```
-./empacotar/construir.sh          # gera dist/forja/ (≈ 650 MB, não precisa de Python instalado)
+./empacotar/construir.sh          # gera dist/forja/ (≈ 650 MB, sem precisar de Python) e dist/forja-linux-x86_64.tar.gz
 dist/forja/forja                  # abre a forja numa janela própria
 dist/forja/forja atalho           # põe a forja no menu de aplicativos, com ícone
 ```
@@ -47,19 +48,24 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 | Ação | Como |
 |---|---|
-| Esboço | clique na mesa ou numa face; desenhe com **L**inha, **R**etângulo, **C**írculo (**S** seleciona). A grade e os pontos atraem o cursor; perfil dentro de perfil vira furo. **Enter** conclui. Depois, extrude (para fora, para dentro, simétrico, ou 0 = atravessar) ou revolva. As medidas exatas ficam no painel |
+| Esboço | clique na mesa ou numa face; desenhe com **L**inha, **R**etângulo, **C**írculo, **P**olígono regular, **O**blongo (**S** seleciona). A grade e os pontos atraem o cursor; perfil dentro de perfil vira furo. Para medida exata, digite durante o desenho: `25` (diâmetro, comprimento), `40x20` (retângulo, oblongo), `30@45` (linha com ângulo) e **Enter**. **Enter** sem número conclui. Depois, extrude (para fora, para dentro, simétrico, ou 0 = atravessar) ou revolva |
 | Caixa, cilindro, cone, esfera | escolha a ferramenta e clique na mesa ou numa face (o sólido nasce apoiado nela) |
-| Furo, rasgo, texto | escolha a ferramenta e clique na face de entrada |
+| Furo, rasgo, texto | escolha a ferramenta e clique na face de entrada. O furo pode ser para parafuso (rebaixado, passante, porca, inserto) ou de diâmetro livre |
+| Importar STEP | arraste um `.step` para a vista (ou Ctrl K → Importar). A peça de outro CAD vira um passo, que pode ser furado, cortado e arredondado; tem escala (25,4 para polegadas) |
 | Filete, chanfro | clique nas arestas; **Enter** conclui. Também dá para usar "Todas" ou "Verticais" |
 | Casca | clique nas faces que ficam abertas |
 | Espelhar, padrão, mover | entram no fim do histórico; ajuste no editor |
 | Editar um passo | clique nele no histórico. O olho desliga o passo; **Delete** apaga; **Ctrl D** duplica; arraste para mudar a ordem |
 | Desfazer / refazer | **Ctrl Z** / **Ctrl Shift Z** |
-| Biblioteca, modelos, novo | **Ctrl K** |
-| Exportar | STEP, 3MF ou STL |
+| Medir | **M**, e clique em dois pontos: vértices, centros de furo, arestas ou faces. Mostra a distância e ΔX/ΔY/ΔZ; entre faces planas paralelas, a distância entre os planos |
+| Corte | **C** corta a vista num plano X, Y ou Z, com o deslizador (só a vista; a peça não muda) |
+| Raio-X | **X** deixa a peça translúcida, para ver furos e alojamentos por dentro |
+| Biblioteca, modelos, novo, duplicar | **Ctrl K** (a lista mostra a miniatura de cada modelo) |
+| Atalhos | **?** |
+| Exportar | STEP, 3MF, STL, ou desenho DXF/SVG |
 
-Cada modelo é salvo sozinho em `modelos/<id>.json` (no executável, `~/forja/modelos/`). Apagar manda o arquivo
-para `modelos/.lixeira/`. A pasta `modelos/` é dado local e não vai para o git; os exemplos ficam em `exemplos/`.
+Cada modelo é salvo sozinho em `modelos/<id>.json`, com a miniatura em `<id>.webp` (no executável,
+`~/forja/modelos/`). Os STEP importados ficam em `arquivos/`. Apagar manda o modelo para `modelos/.lixeira/`. A pasta `modelos/` é dado local e não vai para o git; os exemplos ficam em `exemplos/`.
 
 ## Peças da biblioteca
 
@@ -88,7 +94,7 @@ src/forja/
   perfis.py      materiais (folgas) e impressora (perfil genérico 220 × 220 × 250 mm)
   biblioteca/    fixadores (DIN 912, ISO 4032, insertos), placas, rasgos, grades, padrões ópticos
   checagens/     mesa, balanço acima de 45°, pontes
-  exportar/      STEP, 3MF, STL e a malha para a vista web
+  exportar/      STEP, 3MF, STL, desenho 2D (DXF/SVG) e a malha para a vista web
   modelo.py      operações do modelador e o recálculo do histórico (com cache por prefixo)
   modelos.py     modelos salvos em modelos/*.json
   motor.py       valida, constrói, orienta para impressão (automática), checa

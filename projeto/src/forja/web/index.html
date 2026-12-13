@@ -44,6 +44,23 @@
       <div class="medidas" aria-live="polite"><span id="dims"></span><span id="volume"></span></div>
       <nav class="ferramentas" id="ferramentas" aria-label="Ferramentas"></nav>
       <div class="dica" id="dica" hidden></div>
+      <nav class="ferramentas direita" id="ferramentas-vista" aria-label="Inspeção">
+        <button type="button" class="ferramenta" id="bt-medir" aria-pressed="false" aria-label="Medir"><span class="rotulo-dica">Medir <kbd>M</kbd></span></button>
+        <button type="button" class="ferramenta" id="bt-corte" aria-pressed="false" aria-label="Corte"><span class="rotulo-dica">Corte <kbd>C</kbd></span></button>
+        <button type="button" class="ferramenta" id="bt-raiox" aria-pressed="false" aria-label="Raio-X"><span class="rotulo-dica">Raio-X <kbd>X</kbd></span></button>
+      </nav>
+      <div class="painel-corte" id="painel-corte" hidden>
+        <div class="segmentado pequeno mono" role="group" aria-label="Eixo do corte" id="corte-eixo">
+          <button type="button" data-eixo="X" aria-pressed="false">X</button>
+          <button type="button" data-eixo="Y" aria-pressed="true">Y</button>
+          <button type="button" data-eixo="Z" aria-pressed="false">Z</button>
+        </div>
+        <input type="range" id="corte-pos" min="0" max="1" step="0.001" value="0.5" aria-label="Posição do corte">
+        <span class="corte-valor" id="corte-valor"></span>
+        <button type="button" class="botao-icone" id="corte-inverter" aria-label="Inverter o lado do corte" title="Inverter o lado"></button>
+      </div>
+      <div class="soltar" id="soltar" hidden><div>Solte o arquivo <b>STEP</b> para importar</div></div>
+      <input type="file" id="arquivo-step" accept=".step,.stp,.STEP,.STP" hidden>
       <div class="barra-esboco" id="barra-esboco" hidden>
         <div class="segmentado pequeno" role="group" aria-label="Ferramenta de esboço" id="esb-ferr"></div>
         <label class="esb-grade">Grade
@@ -100,6 +117,36 @@
   </main>
 </div>
 
+<div class="paleta-fundo" id="ajuda" hidden>
+  <div class="paleta atalhos" role="dialog" aria-modal="true" aria-labelledby="ajuda-titulo">
+    <h2 id="ajuda-titulo">Atalhos</h2>
+    <div class="atalhos-colunas">
+      <dl>
+        <dt>Biblioteca, modelos, importar</dt><dd><kbd>Ctrl</kbd> <kbd>K</kbd></dd>
+        <dt>Desfazer / refazer</dt><dd><kbd>Ctrl</kbd> <kbd>Z</kbd> · <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dd>
+        <dt>Duplicar passo</dt><dd><kbd>Ctrl</kbd> <kbd>D</kbd></dd>
+        <dt>Apagar passo</dt><dd><kbd>Delete</kbd></dd>
+        <dt>Medir</dt><dd><kbd>M</kbd></dd>
+        <dt>Corte</dt><dd><kbd>C</kbd></dd>
+        <dt>Raio-X</dt><dd><kbd>X</kbd></dd>
+        <dt>Reenquadrar</dt><dd>duplo clique na vista</dd>
+        <dt>Girar · mover · zoom</dt><dd>botão esquerdo · direito · roda</dd>
+        <dt>Cancelar / concluir</dt><dd><kbd>Esc</kbd> · <kbd>Enter</kbd></dd>
+      </dl>
+      <dl>
+        <dt class="secao-atalhos">No esboço</dt>
+        <dt>Linha · retângulo · círculo</dt><dd><kbd>L</kbd> <kbd>R</kbd> <kbd>C</kbd></dd>
+        <dt>Polígono regular · oblongo</dt><dd><kbd>P</kbd> <kbd>O</kbd></dd>
+        <dt>Selecionar</dt><dd><kbd>S</kbd></dd>
+        <dt>Medida exata</dt><dd>digite <kbd>25</kbd>, <kbd>40x20</kbd>, <kbd>30@45</kbd> e <kbd>Enter</kbd></dd>
+        <dt>Desfazer o último ponto</dt><dd><kbd>Backspace</kbd></dd>
+        <dt>Fechar o polígono</dt><dd>clique no 1º ponto ou <kbd>Enter</kbd></dd>
+        <dt>Importar STEP</dt><dd>arraste o arquivo para a vista</dd>
+      </dl>
+    </div>
+    <p class="atalhos-rodape">Esta tela: <kbd>?</kbd></p>
+  </div>
+</div>
 <div class="paleta-fundo" id="paleta" hidden>
   <div class="paleta" role="dialog" aria-modal="true" aria-label="Biblioteca">
     <label for="paleta-busca" class="so-leitor">Buscar</label>
