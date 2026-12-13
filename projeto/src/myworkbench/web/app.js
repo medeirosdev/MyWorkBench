@@ -16,6 +16,7 @@ const st = {
   esb: null,              // desenho em andamento no esboço: {id, ferr, pontos, sel, cursor, passo}
   desfazer: [], refazer: [], ultimaChave: null, ultimoTempo: 0,
   seq: 0, versao: 0, tGerar: null, tSalvar: null, salvarPendente: false, editorAssinatura: '', provedor: 'claude', ocupadoIA: false,
+  anexos: [],             // documentos para a IA: {original, nome (null enquanto envia)}
 };
 let vista;
 
@@ -920,6 +921,7 @@ function filtrarPaleta() {
   paletaItens = [
     ...(casa('novo modelo vazio') ? [{ secao: 'Ações', n: 'Novo modelo vazio', acao: () => novoModelo() }] : []),
     ...(casa('importar arquivo step cad') ? [{ secao: 'Ações', n: 'Importar arquivo STEP…', d: 'Peça de outro CAD, para modificar aqui (ou arraste o arquivo para a vista)', acao: () => $('#arquivo-step').click() }] : []),
+    ...(casa('anexar documento pdf imagem word ia replicar') ? [{ secao: 'Ações', n: 'Anexar documento para a IA…', d: 'PDF, imagem ou Word com a peça a replicar (ou arraste para a vista)', acao: () => $('#arquivo-anexo').click() }] : []),
     ...(casa('atalhos teclado ajuda') ? [{ secao: 'Ações', n: 'Atalhos do teclado', d: 'Tecla ?', acao: abrirAjuda }] : []),
     ...st.est.modelos.filter((m) => m.id !== st.mid && casa(m.nome)).map((m) => ({
       secao: 'Meus modelos', n: m.nome, d: `${m.operacoes} ${m.operacoes === 1 ? 'operação' : 'operações'} · ${quando(m.alterado)}`,
@@ -1024,16 +1026,19 @@ async function enviarIA(ev) {
   ev.preventDefault();
   const texto = $('#ia-texto').value.trim();
   if (!texto || st.ocupadoIA) { $('#ia-texto').focus(); return; }
+  if (st.anexos.some((a) => !a.nome)) { cartaoIA('Espere o envio do documento', 'O anexo ainda está sendo enviado.', true); return; }
+  const anexos = st.anexos.map((a) => a.nome);
+  const lendo = anexos.length || /(^|\s|["'])(~\/|\/|file:\/\/)\S*\.\w{2,4}\b/.test(texto);
   st.ocupadoIA = true;
   $('#ia-enviar').disabled = true;
   const nome = st.provedor === 'claude' ? 'Claude' : 'agy';
   const t0 = Date.now();
-  const tick = () => cartaoIA(`${nome} está trabalhando… ${Math.round((Date.now() - t0) / 1000)} s`,
+  const tick = () => cartaoIA(`${nome} está ${lendo ? 'lendo o documento e modelando' : 'trabalhando'}… ${Math.round((Date.now() - t0) / 1000)} s`,
     'O MyWorkBench recalcula o modelo que a IA devolver e manda os erros de volta para correção.', false, true);
   tick();
   const relogio = setInterval(tick, 1000);
   try {
-    const r = await json('/api/ia/modelo', { pedido: texto, provedor: st.provedor, modelo: st.doc });
+    const r = await json('/api/ia/modelo', { pedido: texto, provedor: st.provedor, modelo: st.doc, anexos });
     clearInterval(relogio);
     if (r.ok) {
       const n = r.tentativas.length;
@@ -1043,8 +1048,11 @@ async function enviarIA(ev) {
       });
       st.sel = st.doc.operacoes.at(-1)?.id || null;
       st.editorAssinatura = '';
-      cartaoIA('Pronto', `${r.explicacao}${n > 1 ? ` (${n} tentativas)` : ''} Ctrl Z desfaz.`);
+      const ref = r.anexos?.length ? ` Referência: ${r.anexos.join(', ')}.` : '';
+      cartaoIA('Pronto', `${r.explicacao}${n > 1 ? ` (${n} tentativas)` : ''}${ref} Ctrl Z desfaz.`);
       $('#ia-texto').value = '';
+      st.anexos = [];
+      desenharAnexos();
       depoisDeMudar({ reenquadrar: true });
     } else {
       cartaoIA('Não deu certo', r.erro, true);
@@ -1190,9 +1198,55 @@ function montarImportar() {
     ev.preventDefault();
     dentro = 0;
     $('#soltar').hidden = true;
-    importarArquivo(ev.dataTransfer.files[0]);
+    const arquivos = [...ev.dataTransfer.files];
+    const step = arquivos.find((a) => /\.(step|stp)$/i.test(a.name));
+    const docs = arquivos.filter((a) => ANEXO_EXT.test(a.name));
+    if (step) importarArquivo(step);
+    if (docs.length) anexarArquivos(docs);
+    if (!step && !docs.length) importarArquivo(arquivos[0]);      // mostra o motivo de não aceitar
   });
   $('#arquivo-step').addEventListener('change', (e) => { importarArquivo(e.target.files[0]); e.target.value = ''; });
+  $('#ia-anexar').innerHTML = icone('anexo', 18);
+  $('#ia-anexar').addEventListener('click', () => $('#arquivo-anexo').click());
+  $('#arquivo-anexo').addEventListener('change', (e) => { anexarArquivos([...e.target.files]); e.target.value = ''; });
+}
+
+// ---------------------------------------------------------------- documentos para a IA (PDF, imagem, Word...)
+const ANEXO_EXT = /\.(pdf|png|jpe?g|webp|gif|docx?|odt|pptx?|odp|rtf|txt|md|csv|dxf|svg)$/i;
+
+async function anexarArquivos(lista) {
+  for (const arquivo of lista) {
+    if (!ANEXO_EXT.test(arquivo.name)) {
+      cartaoIA('Não anexei', `${arquivo.name}: use PDF, imagem, Word/LibreOffice ou texto.`, true);
+      continue;
+    }
+    const item = { original: arquivo.name, nome: null };
+    st.anexos.push(item);
+    desenharAnexos();
+    try {
+      const r = await fetch(`/api/anexos?nome=${encodeURIComponent(arquivo.name)}`, { method: 'PUT', body: arquivo });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || r.statusText);
+      item.nome = d.nome;
+    } catch (e) {
+      st.anexos = st.anexos.filter((a) => a !== item);
+      cartaoIA('Não anexei', `${arquivo.name}: ${e.message}`, true);
+    }
+    desenharAnexos();
+  }
+  $('#ia-texto').focus();
+}
+
+function desenharAnexos() {
+  const caixa = $('#ia-anexos');
+  caixa.hidden = !st.anexos.length;
+  caixa.replaceChildren(...st.anexos.map((a) => el('span', { class: `anexo${a.nome ? '' : ' enviando'}` },
+    el('span', { html: icone('anexo', 14), style: 'display:flex' }),
+    el('span', { class: 'anexo-nome', title: a.original }, a.nome ? a.original : `${a.original} (enviando…)`),
+    el('button', { type: 'button', class: 'anexo-tirar', 'aria-label': `Tirar ${a.original}`,
+      onclick: () => { st.anexos = st.anexos.filter((x) => x !== a); desenharAnexos(); } }, '×'))));
+  $('#ia-texto').placeholder = st.anexos.length ? 'O que fazer com o documento? Ex.: replique a peça da página 2'
+    : 'Descreva a peça ou o que mudar…';
 }
 
 // ---------------------------------------------------------------- ajuda

@@ -200,6 +200,27 @@ A IA devolve o histórico de operações, nunca código. O MyWorkBench recalcula
 devolve os erros para a IA corrigir antes de mostrar o resultado. O que ela fizer fica no histórico como qualquer
 outro passo, para você ajustar à mão.
 
+### Replicar uma peça de um documento
+
+<p align="center">
+  <img src="docs/imagens/ia-documento.webp" width="560" alt="Barra da IA com um PDF e um documento Word anexados e o pedido para replicar a peça">
+</p>
+
+Anexe o desenho, a foto ou a especificação da peça e peça para replicar. Para anexar, use o **clipe** na barra da
+IA, arraste o arquivo para a vista, ou **escreva o caminho** no pedido:
+
+> *replique a peça de /home/eu/Downloads/suporte do fornecedor.pdf, com a parede 2 mm mais alta*
+
+| Documento | Como a IA recebe |
+|---|---|
+| PDF, PNG, JPG, WebP | Como está: a IA lê o desenho e as cotas |
+| DOCX, DOC, ODT, PPTX, RTF | Convertido para PDF pelo LibreOffice, com desenhos e tabelas. Sem LibreOffice, o DOCX vai como texto e imagens |
+| TXT, MD, CSV, DXF, SVG | Como texto |
+
+A IA replica com as medidas do documento. As que faltarem, ela estima pela proporção do desenho e diz quais
+estimou na explicação. Ela recebe só uma cópia do arquivo numa pasta temporária, com permissão de leitura e mais
+nada.
+
 Para usar, instale e faça login em pelo menos um dos dois CLIs:
 [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview) (`claude`) ou o Antigravity CLI (`agy`). O programa os
 encontra sozinho, mesmo aberto pelo menu.
@@ -227,6 +248,7 @@ mwb servidor --porta 8600             # só o servidor, para desenvolvimento
 |---|---|
 | `~/MyWorkBench/modelos/` | Seus modelos (`.json`) e as miniaturas. Apagar manda para `modelos/.lixeira/` |
 | `~/MyWorkBench/arquivos/` | Os STEP importados |
+| `~/MyWorkBench/anexos/` | Documentos anexados para a IA |
 | `~/MyWorkBench/pecas_usuario/` | Peças paramétricas em Python, suas ou criadas pela IA |
 | `~/MyWorkBench/saida/` | Exportações |
 

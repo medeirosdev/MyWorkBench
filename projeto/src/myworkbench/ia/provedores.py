@@ -3,6 +3,9 @@
 Os dois rodam em modo não interativo (-p) com saída JSON validada por JSON Schema,
 e os dois retomam a conversa, o que permite mandar os erros de volta para correção
 na mesma sessão. O MyWorkBench nunca deixa a IA gravar arquivos: ela só devolve texto.
+Com documentos de referência (ia/anexos.py), o CLI roda na pasta onde eles foram
+copiados e ganha só a leitura: o Claude com a ferramenta Read e nada mais; o agy
+em sandbox.
 """
 from __future__ import annotations
 
@@ -10,6 +13,7 @@ import json
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from ..locais import localizar
 
@@ -34,20 +38,22 @@ class Provedor:
     def disponivel(self) -> bool:
         return localizar(self.executavel) is not None
 
-    def comando(self, prompt: str, schema: dict, sistema: str, sessao: str | None) -> list[str]:
+    def comando(self, prompt: str, schema: dict, sistema: str, sessao: str | None, ler: bool = False) -> list[str]:
         raise NotImplementedError
 
     def interpretar(self, saida: dict) -> RespostaIA:
         raise NotImplementedError
 
-    def pedir(self, prompt: str, *, schema: dict, sistema: str = "", sessao: str | None = None) -> RespostaIA:
+    def pedir(self, prompt: str, *, schema: dict, sistema: str = "", sessao: str | None = None,
+              pasta: Path | None = None, ler: bool = False) -> RespostaIA:
+        """`pasta`: onde o CLI roda (vazia, se não vier); `ler`: deixa a IA ler os arquivos dessa pasta."""
         if not self.disponivel():
             raise ErroIA(f"{self.nome}: o comando `{self.executavel}` não foi encontrado no PATH.")
-        cmd = self.comando(prompt, schema, sistema, sessao)
+        cmd = self.comando(prompt, schema, sistema, sessao, ler)
         cmd[0] = localizar(self.executavel) or cmd[0]
-        with tempfile.TemporaryDirectory(prefix="myworkbench-ia-") as pasta:
+        with tempfile.TemporaryDirectory(prefix="myworkbench-ia-") as vazia:
             try:
-                proc = subprocess.run(cmd, cwd=pasta, capture_output=True, encoding="utf-8", errors="replace",
+                proc = subprocess.run(cmd, cwd=pasta or vazia, capture_output=True, encoding="utf-8", errors="replace",
                                       timeout=self.tempo_limite, stdin=subprocess.DEVNULL)
             except subprocess.TimeoutExpired:
                 raise ErroIA(f"{self.nome}: sem resposta em {self.tempo_limite} s.") from None
@@ -63,9 +69,10 @@ class Claude(Provedor):
     id, nome, executavel = "claude", "Claude", "claude"
     modelo: str | None = None
 
-    def comando(self, prompt, schema, sistema, sessao):
+    def comando(self, prompt, schema, sistema, sessao, ler=False):
+        ferramentas = ["--tools", "Read", "--allowedTools", "Read"] if ler else ["--tools", ""]
         cmd = [self.executavel, "-p", prompt, "--output-format", "json",
-               "--json-schema", json.dumps(schema, ensure_ascii=False), "--tools", ""]
+               "--json-schema", json.dumps(schema, ensure_ascii=False), *ferramentas]
         if sistema and not sessao:
             cmd += ["--append-system-prompt", sistema]
         if sessao:
@@ -84,10 +91,12 @@ class Agy(Provedor):
     id, nome, executavel = "agy", "agy (Antigravity)", "agy"
     modelo: str | None = None
 
-    def comando(self, prompt, schema, sistema, sessao):
+    def comando(self, prompt, schema, sistema, sessao, ler=False):
         texto = f"{sistema}\n\n---\n\n{prompt}" if sistema and not sessao else prompt
         cmd = [self.executavel, "-p", texto, "--output-format", "json",
                "--json-schema", json.dumps(schema, ensure_ascii=False)]
+        if ler:
+            cmd.append("--sandbox")
         if sessao:
             cmd += ["--conversation", sessao]
         if self.modelo:

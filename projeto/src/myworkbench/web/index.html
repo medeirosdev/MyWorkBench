@@ -59,7 +59,7 @@
         <span class="corte-valor" id="corte-valor"></span>
         <button type="button" class="botao-icone" id="corte-inverter" aria-label="Inverter o lado do corte" title="Inverter o lado"></button>
       </div>
-      <div class="soltar" id="soltar" hidden><div>Solte o arquivo <b>STEP</b> para importar</div></div>
+      <div class="soltar" id="soltar" hidden><div>Solte um <b>STEP</b> para importar a peça, ou um <b>PDF, imagem ou Word</b> para a IA replicar</div></div>
       <input type="file" id="arquivo-step" accept=".step,.stp,.STEP,.STP" hidden>
       <div class="barra-esboco" id="barra-esboco" hidden>
         <div class="segmentado pequeno" role="group" aria-label="Ferramenta de esboço" id="esb-ferr"></div>
@@ -80,10 +80,15 @@
 
       <div class="ia">
         <div class="ia-cartao" id="ia-cartao" hidden></div>
+        <div class="ia-anexos" id="ia-anexos" aria-label="Documentos anexados" hidden></div>
         <form class="ia-barra" id="ia-form" autocomplete="off">
           <span class="ia-icone" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5 9.4 6.6 14.5 8 9.4 9.4 8 14.5 6.6 9.4 1.5 8 6.6 6.6Z" fill="currentColor"/></svg></span>
           <label for="ia-texto" class="so-leitor">Pedido para a IA</label>
           <input id="ia-texto" type="text" placeholder="Descreva a peça ou o que mudar…">
+          <button type="button" class="ia-anexar" id="ia-anexar" aria-label="Anexar documento para a IA (PDF, imagem, Word)"
+                  title="Anexar documento (PDF, imagem, Word) para a IA replicar"></button>
+          <input type="file" id="arquivo-anexo" multiple hidden
+                 accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.doc,.odt,.pptx,.ppt,.odp,.rtf,.txt,.md,.csv,.dxf,.svg">
           <div class="segmentado pequeno" role="group" aria-label="Provedor de IA" id="ia-provedores"></div>
           <button type="submit" class="ia-enviar" id="ia-enviar" aria-label="Enviar pedido">
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -142,6 +147,7 @@
         <dt>Desfazer o último ponto</dt><dd><kbd>Backspace</kbd></dd>
         <dt>Fechar o polígono</dt><dd>clique no 1º ponto ou <kbd>Enter</kbd></dd>
         <dt>Importar STEP</dt><dd>arraste o arquivo para a vista</dd>
+        <dt>Documento para a IA</dt><dd>arraste um PDF, imagem ou Word, ou use o clipe</dd>
       </dl>
     </div>
     <p class="atalhos-rodape">Esta tela: <kbd>?</kbd></p>

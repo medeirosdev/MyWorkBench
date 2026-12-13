@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import contextlib
 import json
+import tempfile
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .. import motor
 from ..modelo import TIPOS
+from . import anexos as docs
 from .provedores import ErroIA, provedor
 
 
@@ -75,7 +78,7 @@ SISTEMA = """Você modela peças 3D no MyWorkBench editando um HISTÓRICO DE OPE
 recalculada em ordem sobre o sólido acumulado (build123d/OpenCASCADE). Saída: STEP e impressão 3D FDM.
 
 Responda SÓ com o JSON pedido, com o modelo COMPLETO (todas as operações, não só as novas).
-Não use ferramentas.
+Não use ferramentas, a não ser a leitura dos documentos de referência quando o pedido trouxer algum.
 
 Regras:
 - milímetros, Z para cima; a mesa da impressora é z = 0;
@@ -105,6 +108,7 @@ class ResultadoIAModelo:
     sessao: str | None = None
     tentativas: list[dict] = field(default_factory=list)
     erro: str = ""
+    anexos: list[str] = field(default_factory=list)      # documentos lidos pela IA (nomes originais)
 
     def como_dict(self) -> dict:
         return self.__dict__.copy()
@@ -124,18 +128,34 @@ def _problemas(r: motor.ResultadoGerado) -> str:
 
 
 def executar(pedido: str, modelo: dict, provedor_id: str = "claude", max_tentativas: int = 3,
-             trava=None) -> ResultadoIAModelo:
-    """`trava`: lock opcional em volta do recálculo (o servidor serializa o OpenCASCADE)."""
+             trava=None, anexos: list[Path] | None = None) -> ResultadoIAModelo:
+    """`trava`: lock opcional em volta do recálculo (o servidor serializa o OpenCASCADE).
+
+    `anexos`: documentos de referência (PDF, imagem, Word...) que a IA lê para replicar a peça.
+    """
+    arquivos = list(anexos or [])
+    if not arquivos:
+        return _executar(pedido, modelo, provedor_id, max_tentativas, trava, None, [])
+    with tempfile.TemporaryDirectory(prefix="myworkbench-ia-") as pasta:
+        try:
+            preparados = docs.preparar(arquivos, Path(pasta))
+        except (docs.ErroAnexo, OSError) as exc:
+            return ResultadoIAModelo(ok=False, erro=str(exc), anexos=[a.name for a in arquivos])
+        return _executar(pedido, modelo, provedor_id, max_tentativas, trava, Path(pasta), preparados)
+
+
+def _executar(pedido, modelo, provedor_id, max_tentativas, trava, pasta, preparados) -> ResultadoIAModelo:
     trava = trava or contextlib.nullcontext()
     prov = provedor(provedor_id)
     sistema = SISTEMA + _catalogo_texto()
     atual = json.dumps({"nome": modelo.get("nome"), "operacoes": modelo.get("operacoes", [])}, ensure_ascii=False)
-    prompt = f"Modelo atual:\n{atual}\n\nPedido: {pedido}"
-    res = ResultadoIAModelo(ok=False)
+    referencia = f"{docs.descrever(preparados)}\n\n" if preparados else ""
+    prompt = f"{referencia}Modelo atual:\n{atual}\n\nPedido: {pedido}"
+    res = ResultadoIAModelo(ok=False, anexos=[p.origem for p in preparados])
     sessao = None
     for n in range(1, max_tentativas + 1):
         try:
-            resp = prov.pedir(prompt, schema=schema(), sistema=sistema, sessao=sessao)
+            resp = prov.pedir(prompt, schema=schema(), sistema=sistema, sessao=sessao, pasta=pasta, ler=bool(preparados))
         except ErroIA as exc:
             res.erro = str(exc)
             return res

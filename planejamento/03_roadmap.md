@@ -58,6 +58,7 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [x] Contexto gerado automaticamente: resumo da API da biblioteca e exemplo.
 - [x] Laço gerar → executar → checar → corrigir, com N tentativas e sessão retomada.
 - [x] Comando `mwb ia "<pedido>"` e barra da IA na interface, nos modos criar e editar. Falta: revisar.
+- [x] Documentos de referência para a IA replicar: PDF, imagem, Word/LibreOffice (vira PDF) e texto, anexados ou pelo caminho no pedido; a IA só lê uma cópia.
 - [ ] Nota: dá para antecipar uma versão simples para depois da Fase 1. A IA já ajuda mesmo com a biblioteca pequena.
 
 ## Fase 7: interface (pode começar em paralelo à Fase 2)

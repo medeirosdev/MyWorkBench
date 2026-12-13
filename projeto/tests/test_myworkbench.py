@@ -201,10 +201,11 @@ def test_api(tmp_path, monkeypatch):
 
 class FalsoModelo:
     def __init__(self, respostas):
-        self.respostas, self.prompts = list(respostas), []
+        self.respostas, self.prompts, self.pastas = list(respostas), [], []
 
-    def pedir(self, prompt, *, schema, sistema="", sessao=None):
+    def pedir(self, prompt, *, schema, sistema="", sessao=None, pasta=None, ler=False):
         self.prompts.append(prompt)
+        self.pastas.append((sorted(p.name for p in pasta.iterdir()) if pasta else None, ler))
         return RespostaIA({"explicacao": "feito", "modelo": self.respostas.pop(0)}, "s1")
 
 
@@ -427,3 +428,103 @@ def test_atalho_no_menu(tmp_path, monkeypatch):
     assert desktop == tmp_path / ".local/share/applications/myworkbench.desktop"
     assert "Name=MyWorkBench\n" in texto and "StartupWMClass=myworkbench\n" in texto
     assert (tmp_path / ".local/share/icons/hicolor/256x256/apps/myworkbench.png").exists()
+
+
+# ---------------------------------------------------------------- documentos de referência para a IA
+
+def _docx(caminho, paragrafos, tabela=(), imagem=b""):
+    import zipfile
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    corpo = "".join(f"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>" for t in paragrafos)
+    if tabela:
+        linhas = "".join("<w:tr>" + "".join(f"<w:tc><w:p><w:r><w:t>{c}</w:t></w:r></w:p></w:tc>" for c in l) + "</w:tr>"
+                         for l in tabela)
+        corpo += f"<w:tbl>{linhas}</w:tbl>"
+    with zipfile.ZipFile(caminho, "w") as z:
+        z.writestr("word/document.xml", f"<w:document {w}><w:body>{corpo}</w:body></w:document>")
+        if imagem:
+            z.writestr("word/media/image1.png", imagem)
+            z.writestr("word/media/image2.emf", b"emf")
+    return caminho
+
+
+def test_caminhos_citados_no_pedido(tmp_path):
+    from myworkbench.ia.anexos import caminhos_no_pedido
+    pasta = tmp_path / "Meus Desenhos"
+    pasta.mkdir()
+    pdf = pasta / "suporte final.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    img = tmp_path / "foto.JPG"
+    img.write_bytes(b"x")
+    assert caminhos_no_pedido(f"replique a peça de {pdf} em PETG") == [pdf]           # com espaço e sem aspas
+    assert caminhos_no_pedido(f'use "{pdf}" e \'{img}\'') == [pdf, img]
+    assert caminhos_no_pedido(f"veja file://{str(pdf).replace(' ', '%20')}") == [pdf]
+    assert caminhos_no_pedido("placa 40/20 mm, ver /nao/existe.pdf e x.pdf") == []
+
+
+def test_anexos_salvar_e_preparar(tmp_path, monkeypatch):
+    from myworkbench.ia import anexos
+    monkeypatch.setattr(anexos, "PASTA", tmp_path / "anexos")
+    monkeypatch.setattr(anexos, "localizar", lambda _: None)          # sem LibreOffice: Word vira texto + imagens
+    with pytest.raises(anexos.ErroAnexo):
+        anexos.salvar("planilha.xlsx", b"x")
+    with pytest.raises(anexos.ErroAnexo):
+        anexos.salvar("vazio.pdf", b"")
+    assert anexos.salvar("Desenho Técnico.PDF", b"%PDF-1") == "desenho_tecnico.pdf"
+    assert anexos.salvar("Desenho Técnico.pdf", b"%PDF-2") == "desenho_tecnico_2.pdf"
+    with pytest.raises(anexos.ErroAnexo):
+        anexos.caminho_salvo("../../etc/passwd")
+    word = _docx(tmp_path / "Pedido.docx", ["Placa 80 x 40 x 5 mm", "Quatro furos M4"], [["Furo", "X", "Y"], ["1", "10", "10"]],
+                 imagem=b"\x89PNG")
+    nota = tmp_path / "nota.md"
+    nota.write_text("espessura 5 mm")
+    destino = tmp_path / "ia"
+    destino.mkdir()
+    feitos = anexos.preparar([anexos.caminho_salvo("desenho_tecnico.pdf"), word, nota], destino)
+    assert [f.arquivos for f in feitos] == [["desenho_tecnico.pdf"], ["pedido.txt", "pedido_imagem_1.png"], ["nota.txt"]]
+    texto = (destino / "pedido.txt").read_text(encoding="utf-8")
+    assert "Placa 80 x 40 x 5 mm" in texto and "Furo | X | Y" in texto
+    assert "vetorial" in feitos[1].nota
+    odt = word.with_suffix(".odt")
+    odt.write_bytes(b"x")
+    with pytest.raises(anexos.ErroAnexo, match="LibreOffice"):          # sem LibreOffice, só o Word tem plano B
+        anexos.preparar([odt], destino)
+    prompt = anexos.descrever(feitos)
+    assert "Read" in prompt and "Pedido.docx" in prompt and "pedido_imagem_1.png" in prompt
+
+
+def test_ia_le_documento(tmp_path, monkeypatch):
+    from myworkbench.ia import modelo_ia
+    pdf = tmp_path / "Peça do fornecedor.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    bom = {"nome": "Peça", "operacoes": [_op("op1", "caixa", comprimento=80, largura=40, altura=5)]}
+    falso = FalsoModelo([bom])
+    monkeypatch.setattr(modelo_ia, "provedor", lambda _id: falso)
+    r = modelo_ia.executar("replique a peça", {"nome": "x", "operacoes": []}, anexos=[pdf])
+    assert r.ok and r.anexos == ["Peça do fornecedor.pdf"]
+    assert falso.pastas == [(["peca_do_fornecedor.pdf"], True)]          # a IA roda na pasta com a cópia e só lê
+    assert "Documentos de referência" in falso.prompts[0]
+    falso = FalsoModelo([bom])
+    monkeypatch.setattr(modelo_ia, "provedor", lambda _id: falso)
+    assert modelo_ia.executar("uma placa", {"nome": "x", "operacoes": []}).ok
+    assert falso.pastas == [(None, False)]                                # sem documento: pasta vazia, sem ferramentas
+
+
+def test_api_anexo_e_caminho_no_pedido(tmp_path, monkeypatch):
+    from myworkbench.ia import anexos, modelo_ia
+    monkeypatch.setattr(anexos, "PASTA", tmp_path / "anexos")
+    c = TestClient(__import__("myworkbench.servidor", fromlist=["app"]).app)
+    r = c.put("/api/anexos", params={"nome": "Croqui.png"}, content=b"\x89PNG...")
+    assert r.status_code == 200 and r.json()["nome"] == "croqui.png"
+    assert c.put("/api/anexos", params={"nome": "x.exe"}, content=b"MZ").status_code == 422
+    outro = tmp_path / "Pasta X" / "medidas.txt"
+    outro.parent.mkdir()
+    outro.write_text("placa 30 x 30")
+    bom = {"nome": "Placa", "operacoes": [_op("op1", "caixa", comprimento=30, largura=30, altura=3)]}
+    falso = FalsoModelo([bom])
+    monkeypatch.setattr(modelo_ia, "provedor", lambda _id: falso)
+    r = c.post("/api/ia/modelo", json={"pedido": f"faça como em {outro}", "modelo": {"operacoes": []}, "anexos": ["croqui.png"]})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert r.json()["anexos"] == ["croqui.png", "medidas.txt"]
+    assert falso.pastas == [(["croqui.png", "medidas.txt"], True)]
+    assert c.post("/api/ia/modelo", json={"pedido": "x", "modelo": {}, "anexos": ["../segredo.pdf"]}).status_code == 422

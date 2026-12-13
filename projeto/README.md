@@ -63,6 +63,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | Corte | **C** corta a vista num plano X, Y ou Z, com o deslizador (só a vista; a peça não muda) |
 | Raio-X | **X** deixa a peça translúcida, para ver furos e alojamentos por dentro |
 | Biblioteca, modelos, novo, duplicar | **Ctrl K** (a lista mostra a miniatura de cada modelo) |
+| Documento para a IA | clipe na barra da IA, arrastar para a vista, ou o caminho escrito no pedido. PDF e imagens vão como estão; Word/LibreOffice viram PDF (`ia/anexos.py`) |
 | Atalhos | **?** |
 | Exportar | STEP, 3MF, STL, ou desenho DXF/SVG |
 

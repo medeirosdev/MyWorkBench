@@ -46,6 +46,7 @@ class PedidoIA(BaseModel):
     pedido: str
     provedor: str = "claude"
     modelo: dict
+    anexos: list[str] = []          # nomes devolvidos por PUT /api/anexos
 
 
 class PedidoIAPeca(BaseModel):
@@ -218,9 +219,26 @@ def peca(peca_id: str):
 @app.post("/api/ia/modelo")
 def ia_modelo(p: PedidoIA):
     from .ia.modelo_ia import executar
+    from .ia import anexos
     if not p.pedido.strip():
         raise HTTPException(422, "Pedido vazio.")
-    return executar(p.pedido.strip(), p.modelo, p.provedor, trava=_occt).como_dict()
+    try:
+        arquivos = [anexos.caminho_salvo(n) for n in p.anexos]
+    except anexos.ErroAnexo as exc:
+        raise HTTPException(422, str(exc)) from None
+    arquivos += [c for c in anexos.caminhos_no_pedido(p.pedido) if c not in arquivos]   # "replique /home/eu/x.pdf"
+    return executar(p.pedido.strip(), p.modelo, p.provedor, trava=_occt, anexos=arquivos).como_dict()
+
+
+@app.put("/api/anexos")
+async def enviar_anexo(nome: str, request: Request):
+    """Documento de referência para a IA (PDF, imagem, Word...), corpo cru. Devolve o nome guardado."""
+    from .ia import anexos
+    corpo = await request.body()
+    try:
+        return {"nome": anexos.salvar(nome, corpo), "original": nome}
+    except anexos.ErroAnexo as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 @app.post("/api/ia/peca")
