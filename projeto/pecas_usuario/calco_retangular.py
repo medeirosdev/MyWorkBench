@@ -4,8 +4,8 @@ A peça fica centrada em X e Y e apoiada em z = 0, pronta para impressão plana 
 """
 from build123d import Align, Box
 
-from forja.biblioteca import arredondar_verticais, em, furo_passante, parafuso
-from forja.peca import Param, Peca, aviso, erro, num, ok
+from myworkbench.biblioteca import arredondar_verticais, em, furo_passante, parafuso
+from myworkbench.peca import Param, Peca, aviso, erro, num, ok
 
 _CENTRO_BASE = (Align.CENTER, Align.CENTER, Align.MIN)
 

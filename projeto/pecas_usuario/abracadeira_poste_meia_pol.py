@@ -10,7 +10,7 @@ import math
 
 from build123d import Align, Box, Cylinder, Pos, Rot
 
-from forja.biblioteca import (
+from myworkbench.biblioteca import (
     POSTE_MEIA_POL,
     alojamento_porca,
     arredondar_verticais,
@@ -19,8 +19,8 @@ from forja.biblioteca import (
     parafuso,
     profundidade_cabeca,
 )
-from forja.biblioteca.fixadores import FOLGA_CABECA_D
-from forja.peca import Param, Peca, aviso, erro, num, ok
+from myworkbench.biblioteca.fixadores import FOLGA_CABECA_D
+from myworkbench.peca import Param, Peca, aviso, erro, num, ok
 
 _MIN = (Align.MIN, Align.MIN, Align.MIN)
 _BASE = (Align.CENTER, Align.CENTER, Align.MIN)

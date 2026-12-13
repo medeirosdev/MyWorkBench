@@ -1,6 +1,6 @@
 ---
 version: 0.1
-name: forja
+name: MyWorkBench
 description: "Ferramenta de peças 3D com tela limpa. Fundo grafite quase preto (#0B0C0E). A peça, em cinza claro com arestas escuras, é a única coisa com luz na tela. Há um só acento, laranja-brasa (#FF7A2F), reservado para a ação principal, o foco e a IA. A interface recua; a peça fala."
 
 colors:
@@ -55,7 +55,7 @@ components:
 
 ## Visão geral
 
-A forja é uma ferramenta de trabalho, não um site. A tela tem **três coisas** e nada mais:
+O MyWorkBench é uma ferramenta de trabalho, não um site. A tela tem **três coisas** e nada mais:
 
 1. **A peça**, no centro, ocupando quase tudo. É a protagonista: é a única área com luz (faces claras sobre fundo grafite).
 2. **O painel de parâmetros** à direita. Mostra só os parâmetros da peça aberta, agrupados (Dimensões · Fixação e material · Impressão 3D).
@@ -76,7 +76,7 @@ O resto (biblioteca, pranchas, exportação, histórico) aparece **só quando é
 ## Layout
 
 ```
-┌ forja / Projeto / Peça ─────────────────── Biblioteca ⌃K · Pranchas · [Exportar ▾] ┐
+┌ MyWorkBench / Projeto / Peça ───────────── Biblioteca ⌃K · Pranchas · [Exportar ▾] ┐
 │ ┌ vista ───────────────────────────────────────────┐ ┌ Parâmetros ─────────┐ │
 │ │ [Iso|Frente|Topo|Lado]                     xyz   │ │ Dimensões           │ │
 │ │ 24 × 14 × 12 mm                                  │ │  ─●──────  24 mm    │ │
@@ -93,7 +93,7 @@ O resto (biblioteca, pranchas, exportação, histórico) aparece **só quando é
 
 ## Faça
 
-- Comece pelo protótipo `../planejamento/prototipo/` (canvas "forja: tela principal").
+- Comece pelo protótipo `../planejamento/prototipo/` (canvas "forja: tela principal", feito quando o programa ainda se chamava forja).
 - Mostre na tela só os parâmetros que a peça declara. A peça define a UI.
 - Sliders para faixas contínuas. Grupo segmentado para 2 a 4 opções (M3 · M4 · M5). Select para listas.
 - Rótulos em português e curtos. Unidade sempre junto do valor ("24 mm").

@@ -13,7 +13,7 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 ## Fase 1: núcleo
 - [x] Classe `Peca`: parâmetros tipados (`Param`), validação de limites, `construir()`, `checar()` e orientação de impressão.
 - [x] Exportadores e pasta `saida/<peca>/`.
-- [x] CLI `forja listar | check | build | ia | servidor`.
+- [x] CLI `mwb listar | check | build | ia | servidor`.
 - [x] Testes: peças válidas, reimportação do STEP, API e laço da IA (com provedor falso).
 
 ## Fase 2: biblioteca
@@ -54,10 +54,10 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [ ] Relatório `.md` por peça: imagem, parâmetros, BOM e notas de impressão. É o mesmo formato do `PROPOSTA_suporte_setup.md`, só que gerado.
 
 ## Fase 6: AI Assist
-- [x] Adaptadores `claude` e `agy` com a mesma interface (`forja/ia/provedores.py`).
+- [x] Adaptadores `claude` e `agy` com a mesma interface (`myworkbench/ia/provedores.py`).
 - [x] Contexto gerado automaticamente: resumo da API da biblioteca e exemplo.
 - [x] Laço gerar → executar → checar → corrigir, com N tentativas e sessão retomada.
-- [x] Comando `forja ia "<pedido>"` e barra da IA na interface, nos modos criar e editar. Falta: revisar.
+- [x] Comando `mwb ia "<pedido>"` e barra da IA na interface, nos modos criar e editar. Falta: revisar.
 - [ ] Nota: dá para antecipar uma versão simples para depois da Fase 1. A IA já ajuda mesmo com a biblioteca pequena.
 
 ## Fase 7: interface (pode começar em paralelo à Fase 2)
@@ -86,9 +86,9 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [ ] Exportar o histórico como FreeCAD paramétrico (.FCStd).
 
 ## Fase 9: programa instalável (D11)
-- [x] `forja` sem comando abre a janela; fechar a janela encerra o servidor; segunda abertura reaproveita o servidor.
-- [x] Executável Linux com PyInstaller (`empacotar/construir.sh`), ícone, atalho no menu (`forja atalho`).
-- [x] Dados em `~/forja` com exemplos na primeira execução; CLIs de IA achados mesmo fora do PATH do terminal.
+- [x] `mwb` sem comando abre a janela; fechar a janela encerra o servidor; segunda abertura reaproveita o servidor.
+- [x] Executável Linux com PyInstaller (`empacotar/construir.sh`), ícone, atalho no menu (`mwb atalho`).
+- [x] Dados em `~/MyWorkBench` com exemplos na primeira execução; CLIs de IA achados mesmo fora do PATH do terminal.
 - [ ] Gerar e testar a versão Windows (`construir.bat` num Windows) e um instalador (Inno Setup) com atalho.
 - [x] Pacote tar.gz para distribuir no Linux (`construir.sh`). Falta: AppImage.
 
