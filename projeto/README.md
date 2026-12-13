@@ -1,124 +1,130 @@
-# MyWorkBench: referência técnica
+# MyWorkBench: technical reference
 
-A apresentação, com imagens e instalação, está no [README principal](../README.md). Aqui fica o que interessa a quem mexe no código.
+The overview, with screenshots and install steps, is in the [main README](../README.md). This page covers what
+matters to people working on the code.
 
-Modelador de peças, suportes e adaptadores 3D. Você cria do zero ou parte de uma peça da biblioteca, e cada passo
-(caixa, cilindro, furo, filete, casca, padrão...) fica num histórico que se edita a qualquer momento. Gera:
+A modeler for 3D parts, brackets and adapters. You start from scratch or from a library part, and every step
+(box, cylinder, hole, fillet, shell, pattern...) goes into a history you can edit at any time. It produces:
 
-- **STEP**: sólido editável em SolidWorks, Fusion, FreeCAD e Inventor;
-- **3MF / STL**: para o fatiador, já na orientação de impressão e com checagens de imprimibilidade;
-- **DXF / SVG**: desenho 2D com três vistas em escala 1:1 (1º diedro), para corte a laser, CNC ou para imprimir;
-- **AI Assist**: você descreve a peça ou a mudança, e o Claude CLI ou o `agy` devolve o histórico de operações. O MyWorkBench recalcula, checa e devolve os erros para a IA corrigir.
+- **STEP**: an editable solid for SolidWorks, Fusion, FreeCAD and Inventor;
+- **3MF / STL**: for the slicer, already in print orientation and with printability checks;
+- **DXF / SVG**: a 2D drawing with three views at 1:1 scale (first-angle projection), for laser cutting, CNC or printing;
+- **AI Assist**: you describe the part or the change, and the Claude CLI or `agy` returns the operation history. MyWorkBench rebuilds it, checks it and sends errors back to the AI to fix.
 
-O kernel é o [build123d](https://github.com/gumyr/build123d), sobre OpenCASCADE.
-O planejamento está em [../planejamento/](../planejamento/) e o sistema visual em [DESIGN.md](DESIGN.md).
+The kernel is [build123d](https://github.com/gumyr/build123d), on top of OpenCASCADE.
+Planning documents are in [../planejamento/](../planejamento/) and the design system in [DESIGN.md](DESIGN.md).
+Code identifiers and the interface are in Portuguese.
 
-## Programa (executável)
+## Program (executable)
 
 ```
-./empacotar/construir.sh          # gera dist/myworkbench/ (≈ 650 MB, sem precisar de Python) e dist/myworkbench-linux-x86_64.tar.gz
-dist/myworkbench/myworkbench                  # abre o MyWorkBench numa janela própria
-dist/myworkbench/myworkbench atalho           # põe o MyWorkBench no menu de aplicativos, com ícone
+./empacotar/construir.sh                  # builds dist/myworkbench/ (≈ 650 MB, no Python needed) and dist/myworkbench-linux-x86_64.tar.gz
+dist/myworkbench/myworkbench              # opens MyWorkBench in its own window
+dist/myworkbench/myworkbench atalho       # adds MyWorkBench to the applications menu, with an icon
 ```
 
-A janela usa o motor do Chrome/Chromium/Edge instalado, em modo aplicativo (sem abas nem barra de endereço) e
-com um perfil só do MyWorkBench. O servidor local fica escondido e encerra quando a janela fecha. No executável, os
-dados ficam em `~/MyWorkBench/` (modelos, peças em código, exportações); na primeira execução ele copia os exemplos de
-[exemplos/](exemplos/). Para gerar a versão de Windows, rode `empacotar\construir.bat` num Windows (o
-PyInstaller não gera executável para outro sistema).
+The window uses the installed Chrome/Chromium/Edge engine in app mode (no tabs or address bar) with a profile of
+its own. The local server stays hidden and stops when the window closes. In the executable, data lives in
+`~/MyWorkBench/` (models, parts in code, exports); on first run it copies the samples from
+[exemplos/](exemplos/). To build the Windows version, run `empacotar\construir.bat` on Windows (PyInstaller
+cannot build an executable for a different operating system).
 
-## Instalar (desenvolvimento)
+## Install (development)
 
 ```
 uv venv -p 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 ```
 
-## Usar
+## Use
 
 ```
-.venv/bin/mwb                              # abre o programa numa janela
-.venv/bin/mwb servidor                     # só o servidor, em http://127.0.0.1:8600 (desenvolvimento)
+.venv/bin/mwb                              # opens the program in a window
+.venv/bin/mwb servidor                     # server only, at http://127.0.0.1:8600 (development)
 .venv/bin/mwb listar
 .venv/bin/mwb check garra_deslizante -p largura=28
 .venv/bin/mwb build placa_breadboard -p espessura=12 --formatos step,3mf
-.venv/bin/mwb ia "abraçadeira de poste de 1/2 pol com aperto M4" --provedor claude
-.venv/bin/mwb ia "aumente a parede para 3 mm" --peca garra_deslizante --provedor agy
+.venv/bin/mwb ia "1/2 in post clamp with M4 tightening screw" --provedor claude
+.venv/bin/mwb ia "make the wall 3 mm thick" --peca garra_deslizante --provedor agy
 ```
 
-**Interface.** A tela mostra a peça, as ferramentas à esquerda, o histórico com o editor à direita e a barra da IA embaixo.
+**Interface.** The window shows the part, the tools on the left, the history with the editor on the right and the AI bar at the bottom.
 
-| Ação | Como |
+| Action | How |
 |---|---|
-| Esboço | clique na mesa ou numa face; desenhe com **L**inha, **R**etângulo, **C**írculo, **P**olígono regular, **O**blongo (**S** seleciona). A grade e os pontos atraem o cursor; perfil dentro de perfil vira furo. Para medida exata, digite durante o desenho: `25` (diâmetro, comprimento), `40x20` (retângulo, oblongo), `30@45` (linha com ângulo) e **Enter**. **Enter** sem número conclui. Depois, extrude (para fora, para dentro, simétrico, ou 0 = atravessar) ou revolva |
-| Caixa, cilindro, cone, esfera | escolha a ferramenta e clique na mesa ou numa face (o sólido nasce apoiado nela) |
-| Furo, rasgo, texto | escolha a ferramenta e clique na face de entrada. O furo pode ser para parafuso (rebaixado, passante, porca, inserto) ou de diâmetro livre |
-| Importar STEP | arraste um `.step` para a vista (ou Ctrl K → Importar). A peça de outro CAD vira um passo, que pode ser furado, cortado e arredondado; tem escala (25,4 para polegadas) |
-| Filete, chanfro | clique nas arestas; **Enter** conclui. Também dá para usar "Todas" ou "Verticais" |
-| Casca | clique nas faces que ficam abertas |
-| Espelhar, padrão, mover | entram no fim do histórico; ajuste no editor |
-| Editar um passo | clique nele no histórico. O olho desliga o passo; **Delete** apaga; **Ctrl D** duplica; arraste para mudar a ordem |
-| Desfazer / refazer | **Ctrl Z** / **Ctrl Shift Z** |
-| Medir | **M**, e clique em dois pontos: vértices, centros de furo, arestas ou faces. Mostra a distância e ΔX/ΔY/ΔZ; entre faces planas paralelas, a distância entre os planos |
-| Corte | **C** corta a vista num plano X, Y ou Z, com o deslizador (só a vista; a peça não muda) |
-| Raio-X | **X** deixa a peça translúcida, para ver furos e alojamentos por dentro |
-| Biblioteca, modelos, novo, duplicar | **Ctrl K** (a lista mostra a miniatura de cada modelo) |
-| Documento para a IA | clipe na barra da IA, arrastar para a vista, ou o caminho escrito no pedido. PDF e imagens vão como estão; Word/LibreOffice viram PDF (`ia/anexos.py`) |
-| Atalhos | **?** |
-| Exportar | STEP, 3MF, STL, ou desenho DXF/SVG |
+| Sketch | click the bed or a face; draw with **L** (line), **R** (rectangle), **C** (circle), **P** (regular polygon), **O** (slot); **S** selects. The grid and existing points snap the cursor; a profile inside another becomes a hole. For an exact size, type while drawing: `25` (diameter, length), `40x20` (rectangle, slot), `30@45` (line with angle) and **Enter**. **Enter** with no number finishes. Then extrude (outward, inward, symmetric, or 0 = through) or revolve |
+| Box, cylinder, cone, sphere | pick the tool and click the bed or a face (the solid is created sitting on it) |
+| Hole, slot, text | pick the tool and click the entry face. A hole can be for a screw (counterbore, clearance, nut trap, insert) or a plain diameter |
+| Import STEP | drag a `.step` onto the view (or Ctrl K → Importar). The part from another CAD becomes a step that can be drilled, cut and filleted; it has a scale (25.4 for inches) |
+| Fillet, chamfer | click the edges; **Enter** finishes. "Todas" (all) and "Verticais" (vertical) are also available |
+| Shell | click the faces that stay open |
+| Mirror, pattern, move | added at the end of the history; adjust in the editor |
+| Edit a step | click it in the history. The eye turns it off; **Delete** removes it; **Ctrl D** duplicates; drag to reorder |
+| Undo / redo | **Ctrl Z** / **Ctrl Shift Z** |
+| Measure | **M**, then click two points: vertices, hole centers, edges or faces. Shows the distance and ΔX/ΔY/ΔZ; between parallel flat faces, the distance between the planes |
+| Section | **C** cuts the view along an X, Y or Z plane, with a slider (view only; the part does not change) |
+| X-ray | **X** makes the part translucent, to see holes and pockets inside |
+| Library, models, new, duplicate | **Ctrl K** (the list shows each model's thumbnail) |
+| Document for the AI | paperclip in the AI bar, drag onto the view, or the path typed in the request. PDF and images go as they are; Word/LibreOffice files become PDF (`ia/anexos.py`) |
+| Shortcuts | **?** |
+| Export | STEP, 3MF, STL, or a DXF/SVG drawing |
 
-Cada modelo é salvo sozinho em `modelos/<id>.json`, com a miniatura em `<id>.webp` (no executável,
-`~/MyWorkBench/modelos/`). Os STEP importados ficam em `arquivos/`. Apagar manda o modelo para `modelos/.lixeira/`. A pasta `modelos/` é dado local e não vai para o git; os exemplos ficam em `exemplos/`.
+Each model is saved automatically to `modelos/<id>.json`, with its thumbnail in `<id>.webp` (in the executable,
+`~/MyWorkBench/modelos/`). Imported STEP files go to `arquivos/`. Deleting moves the model to `modelos/.lixeira/`.
+The `modelos/` folder is local data and is not tracked by git; the samples are in `exemplos/`.
 
-## Peças da biblioteca
+## Library parts
 
-As peças da biblioteca são modelos paramétricos em código: entram no histórico como um passo, com os seus parâmetros, e
-dá para continuar modelando por cima.
+Library parts are parametric models in code: they enter the history as one step, with their parameters, and you
+can keep modeling on top of them.
 
-| Pasta | O que é |
+| Folder | What it is |
 |---|---|
-| `src/myworkbench/pecas/` | Biblioteca: garra deslizante (THMS600) e placa para breadboard |
-| `pecas_usuario/` | Suas peças em código e as que o `mwb ia` criar; editar o arquivo atualiza a interface |
+| `src/myworkbench/pecas/` | Library: sliding clamp (THMS600) and breadboard plate |
+| `pecas_usuario/` | Your parts in code and the ones `mwb ia` creates; editing the file updates the interface |
 
-Uma peça é um arquivo `.py` que define `PECA = Peca(...)`, com:
+A part is a `.py` file that defines `PECA = Peca(...)`, with:
 
-- os parâmetros (`Param`);
-- `construir(v, ctx)`, que devolve um sólido build123d;
-- `checar(v, ctx, peca)`, opcional;
-- a orientação de impressão.
+- the parameters (`Param`);
+- `construir(v, ctx)`, which returns a build123d solid;
+- `checar(v, ctx, peca)`, optional;
+- the print orientation.
 
-Use [src/myworkbench/pecas/garra_deslizante.py](src/myworkbench/pecas/garra_deslizante.py) como modelo.
+Use [src/myworkbench/pecas/garra_deslizante.py](src/myworkbench/pecas/garra_deslizante.py) as a template.
 
-## Estrutura
+## Layout
 
 ```
 src/myworkbench/
-  peca.py        Peca, Param, checagens (ok/aviso/erro)
-  perfis.py      materiais (folgas) e impressora (perfil genérico 220 × 220 × 250 mm)
-  biblioteca/    fixadores (DIN 912, ISO 4032, insertos), placas, rasgos, grades, padrões ópticos
-  checagens/     mesa, balanço acima de 45°, pontes
-  exportar/      STEP, 3MF, STL, desenho 2D (DXF/SVG) e a malha para a vista web
-  modelo.py      operações do modelador e o recálculo do histórico (com cache por prefixo)
-  modelos.py     modelos salvos em modelos/*.json
-  motor.py       valida, constrói, orienta para impressão (automática), checa
-  registro.py    biblioteca + pecas_usuario/ (recarrega ao mudar)
-  ia/            provedores claude/agy; IA sobre o histórico (modelo_ia) e sobre peças em código (laco)
-  servidor.py    API FastAPI + interface
-  janela.py      lançador: servidor escondido + janela em modo aplicativo; atalho no menu
-  locais.py      onde ficam os dados (projeto/ no código-fonte, ~/MyWorkBench no executável)
-  web/           interface (three.js e fontes copiadas para funcionar offline)
+  peca.py        Peca, Param, checks (ok/warning/error)
+  perfis.py      materials (clearances) and printer (generic 220 × 220 × 250 mm profile)
+  biblioteca/    fasteners (DIN 912, ISO 4032, inserts), plates, slots, grids, optical patterns
+  checagens/     bed size, overhangs above 45°, bridges
+  exportar/      STEP, 3MF, STL, 2D drawing (DXF/SVG) and the mesh for the web view
+  modelo.py      modeler operations and history rebuild (with prefix cache)
+  modelos.py     saved models in modelos/*.json
+  motor.py       validates, builds, orients for printing (automatic), checks
+  registro.py    library + pecas_usuario/ (reloads on change)
+  ia/            claude/agy providers; AI on the history (modelo_ia), on parts in code (laco), attachments (anexos)
+  servidor.py    FastAPI API + interface
+  janela.py      launcher: hidden server + app-mode window; menu shortcut
+  locais.py      where data lives (projeto/ when running from source, ~/MyWorkBench in the executable)
+  web/           interface (three.js and fonts bundled to work offline)
 tests/
-empacotar/       receita do PyInstaller, ícones, construir.sh / construir.bat
-exemplos/        modelos e peças copiados para ~/MyWorkBench na primeira execução
+empacotar/       PyInstaller spec, icons, construir.sh / construir.bat
+exemplos/        models and parts copied to ~/MyWorkBench on first run
 ```
 
-## Segurança
+## Security
 
-Na interface, a IA só devolve dados (o histórico em JSON), nunca código. O código das peças em `pecas_usuario/`, inclusive o gerado por `mwb ia`, é Python executado na sua máquina. O MyWorkBench valida cada rascunho
-num subprocesso com tempo-limite antes de aceitá-lo. O servidor escuta só em `127.0.0.1`. A IA não grava
-arquivos: os CLIs rodam numa pasta temporária vazia (o `claude` também sem ferramentas, com `--tools ""`), e quem grava é o MyWorkBench.
+In the interface, the AI only returns data (the history as JSON), never code. The code of parts in
+`pecas_usuario/`, including what `mwb ia` generates, is Python that runs on your machine. MyWorkBench validates
+each draft in a subprocess with a timeout before accepting it. The server listens on `127.0.0.1` only. The AI
+does not write files: the CLIs run in an empty temporary folder (`claude` also without tools, `--tools ""`), and
+MyWorkBench does the writing. When documents are attached, the CLIs get a temporary folder holding only copies
+of them, with read-only access (`claude` with the Read tool only, `agy` with `--sandbox`).
 
-## Testes
+## Tests
 
 ```
 .venv/bin/python -m pytest -q
