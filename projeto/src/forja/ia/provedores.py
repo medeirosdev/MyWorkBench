@@ -7,10 +7,11 @@ na mesma sessão. A forja nunca deixa a IA gravar arquivos: ela só devolve text
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
+
+from ..locais import localizar
 
 
 class ErroIA(RuntimeError):
@@ -31,7 +32,7 @@ class Provedor:
     tempo_limite = 600
 
     def disponivel(self) -> bool:
-        return shutil.which(self.executavel) is not None
+        return localizar(self.executavel) is not None
 
     def comando(self, prompt: str, schema: dict, sistema: str, sessao: str | None) -> list[str]:
         raise NotImplementedError
@@ -43,6 +44,7 @@ class Provedor:
         if not self.disponivel():
             raise ErroIA(f"{self.nome}: o comando `{self.executavel}` não foi encontrado no PATH.")
         cmd = self.comando(prompt, schema, sistema, sessao)
+        cmd[0] = localizar(self.executavel) or cmd[0]
         with tempfile.TemporaryDirectory(prefix="forja-ia-") as pasta:
             try:
                 proc = subprocess.run(cmd, cwd=pasta, capture_output=True, encoding="utf-8", errors="replace",

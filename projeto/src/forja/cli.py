@@ -78,13 +78,32 @@ def cmd_ia(a):
 
 
 def cmd_servidor(a):
+    from .locais import preparar_dados
+    preparar_dados()
     import uvicorn
     uvicorn.run("forja.servidor:app", host=a.host, port=a.porta, reload=False)
 
 
+def cmd_janela(a):
+    from .janela import abrir
+    abrir()
+
+
+def cmd_atalho(a):
+    from .janela import instalar_atalho
+    print(f"Atalho criado: {instalar_atalho()}")
+
+
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="forja", description="Peças 3D paramétricas: STEP, 3MF, STL.")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    p = argparse.ArgumentParser(prog="forja", description="Peças 3D paramétricas: STEP, 3MF, STL. "
+                                "Sem comando, abre o programa numa janela.")
+    sub = p.add_subparsers(dest="cmd")
+
+    s = sub.add_parser("janela", help="abre o programa (o mesmo que rodar sem comando)")
+    s.set_defaults(f=cmd_janela)
+
+    s = sub.add_parser("atalho", help="põe a forja no menu de aplicativos (Linux)")
+    s.set_defaults(f=cmd_atalho)
 
     s = sub.add_parser("listar", help="lista as peças")
     s.set_defaults(f=cmd_listar)
@@ -114,7 +133,7 @@ def main(argv=None):
     s.set_defaults(f=cmd_servidor)
 
     a = p.parse_args(argv)
-    a.f(a)
+    (a.f if a.cmd else cmd_janela)(a)
 
 
 if __name__ == "__main__":

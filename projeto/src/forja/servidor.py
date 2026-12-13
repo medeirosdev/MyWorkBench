@@ -187,9 +187,15 @@ def indice():
     return FileResponse(WEB / "index.html")
 
 
+@app.get("/api/ping")
+def ping():
+    """Usado pelo lançador para saber se já há uma forja aberta."""
+    return {"forja": True}
+
+
 @app.get("/favicon.ico")
 def favicon():
-    return Response(status_code=204)
+    return FileResponse(WEB / "icone.svg", media_type="image/svg+xml")
 
 
 app.mount("/", StaticFiles(directory=WEB), name="web")

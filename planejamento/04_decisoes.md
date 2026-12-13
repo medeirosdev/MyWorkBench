@@ -14,6 +14,7 @@
 | D8 | A forja é um **modelador com histórico de operações**: criar do zero, mudar qualquer passo, ferramentas de modificação (filete, chanfro, casca, espelhar, padrão, mover). Peças da biblioteca entram como um passo do histórico | Pedido explícito: "alterar o item, criar do zero, ter ferramentas de mudança, não ser um editor de templates". |
 | D9 | Arestas e faces escolhidas são guardadas como **pontos** (meio da aresta, ponto clicado). No recálculo, vale a mais próxima até 1 mm | É simples, sobrevive a mudanças pequenas e a IA consegue escrever. O nome topológico do OCC muda a cada recálculo. |
 | D10 | Na interface, a IA edita o **histórico em JSON** (dados), não código Python | É validável na hora, desfaz com Ctrl Z e não executa nada que a IA escreveu. |
+| D11 | Distribuição como **executável** (PyInstaller, pasta única) com **janela própria** no motor do Chrome/Edge em modo aplicativo; dados do usuário em `~/forja` | Pedido explícito ("vai ser um executável"). O motor do navegador garante WebGL bom em Linux e Windows sem embutir outro navegador; o Edge já vem no Windows. |
 
 ## Em aberto (preciso responder)
 

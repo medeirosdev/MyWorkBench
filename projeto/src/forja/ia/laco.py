@@ -50,7 +50,9 @@ class ResultadoIA:
 
 def validar(arquivo: Path) -> tuple[bool, str, dict | None]:
     """Executa a checagem num subprocesso. Devolve (aprovado, problemas, resumo)."""
-    cmd = [sys.executable, "-m", "forja.cli", "check", str(arquivo), "--json"]
+    from ..locais import CONGELADO
+    # no executável, o próprio programa responde aos subcomandos da CLI
+    cmd = ([sys.executable] if CONGELADO else [sys.executable, "-m", "forja.cli"]) + ["check", str(arquivo), "--json"]
     raiz_src = str(Path(__file__).resolve().parents[2])
     env = {**os.environ, "PYTHONPATH": raiz_src, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
     try:

@@ -79,3 +79,10 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [ ] Medir na vista (distância entre pontos/faces).
 - [ ] Exportar o histórico como FreeCAD paramétrico (.FCStd).
 
+## Fase 9: programa instalável (D11)
+- [x] `forja` sem comando abre a janela; fechar a janela encerra o servidor; segunda abertura reaproveita o servidor.
+- [x] Executável Linux com PyInstaller (`empacotar/construir.sh`), ícone, atalho no menu (`forja atalho`).
+- [x] Dados em `~/forja` com exemplos na primeira execução; CLIs de IA achados mesmo fora do PATH do terminal.
+- [ ] Gerar e testar a versão Windows (`construir.bat` num Windows) e um instalador (Inno Setup) com atalho.
+- [ ] Pacote para distribuir no Linux (tar.gz ou AppImage).
+

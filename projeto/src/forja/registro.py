@@ -15,9 +15,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import pecas as _pecas_pkg
+from .locais import DADOS
 from .peca import Peca
 
-RAIZ_PROJETO = Path(__file__).resolve().parents[2]
+RAIZ_PROJETO = DADOS          # pasta de dados: projeto/ no código-fonte, ~/forja no executável
 PASTA_USUARIO = Path(os.environ.get("FORJA_PECAS_USUARIO", RAIZ_PROJETO / "pecas_usuario"))
 
 

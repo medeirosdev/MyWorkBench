@@ -7,3 +7,6 @@ saida/*
 !saida/.gitkeep
 pecas_usuario/.rascunhos/
 modelos/.lixeira/
+build/
+dist/
+/modelos/

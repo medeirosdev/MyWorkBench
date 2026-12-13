@@ -1,4 +1,4 @@
-"""Modelos salvos em disco: projeto/modelos/<id>.json."""
+"""Modelos salvos em disco: <dados>/modelos/<id>.json (ver locais.py)."""
 from __future__ import annotations
 
 import json

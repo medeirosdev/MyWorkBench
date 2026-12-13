@@ -1,0 +1,4 @@
+@echo off
+rem Gera o executavel em projeto\dist\forja\ (Windows). Precisa do .venv com: pip install -e ".[empacotar]"
+cd /d "%~dp0\.."
+.venv\Scripts\python -m PyInstaller --noconfirm --clean --distpath dist --workpath build empacotar\forja.spec

@@ -10,7 +10,21 @@ Modelador de peças, suportes e adaptadores 3D. Você cria do zero ou parte de u
 O kernel é o [build123d](https://github.com/gumyr/build123d), sobre OpenCASCADE.
 O planejamento está em [../planejamento/](../planejamento/) e o sistema visual em [DESIGN.md](DESIGN.md).
 
-## Instalar
+## Programa (executável)
+
+```
+./empacotar/construir.sh          # gera dist/forja/ (≈ 650 MB, não precisa de Python instalado)
+dist/forja/forja                  # abre a forja numa janela própria
+dist/forja/forja atalho           # põe a forja no menu de aplicativos, com ícone
+```
+
+A janela usa o motor do Chrome/Chromium/Edge instalado, em modo aplicativo (sem abas nem barra de endereço) e
+com um perfil só da forja. O servidor local fica escondido e encerra quando a janela fecha. No executável, os
+dados ficam em `~/forja/` (modelos, peças em código, exportações); na primeira execução ele copia os exemplos de
+[exemplos/](exemplos/). Para gerar a versão de Windows, rode `empacotar\construir.bat` num Windows (o
+PyInstaller não gera executável para outro sistema).
+
+## Instalar (desenvolvimento)
 
 ```
 uv venv -p 3.12 .venv
@@ -20,7 +34,8 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 ## Usar
 
 ```
-.venv/bin/forja servidor                     # interface em http://127.0.0.1:8600
+.venv/bin/forja                              # abre o programa numa janela
+.venv/bin/forja servidor                     # só o servidor, em http://127.0.0.1:8600 (desenvolvimento)
 .venv/bin/forja listar
 .venv/bin/forja check garra_deslizante -p largura=28
 .venv/bin/forja build placa_breadboard -p espessura=12 --formatos step,3mf
@@ -43,7 +58,8 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | Biblioteca, modelos, novo | **Ctrl K** |
 | Exportar | STEP, 3MF ou STL |
 
-Cada modelo é salvo sozinho em `modelos/<id>.json`. Apagar manda o arquivo para `modelos/.lixeira/`.
+Cada modelo é salvo sozinho em `modelos/<id>.json` (no executável, `~/forja/modelos/`). Apagar manda o arquivo
+para `modelos/.lixeira/`. A pasta `modelos/` é dado local e não vai para o git; os exemplos ficam em `exemplos/`.
 
 ## Peças da biblioteca
 
@@ -79,8 +95,12 @@ src/forja/
   registro.py    biblioteca + pecas_usuario/ (recarrega ao mudar)
   ia/            provedores claude/agy; IA sobre o histórico (modelo_ia) e sobre peças em código (laco)
   servidor.py    API FastAPI + interface
+  janela.py      lançador: servidor escondido + janela em modo aplicativo; atalho no menu
+  locais.py      onde ficam os dados (projeto/ no código-fonte, ~/forja no executável)
   web/           interface (three.js e fontes copiadas para funcionar offline)
 tests/
+empacotar/       receita do PyInstaller, ícones, construir.sh / construir.bat
+exemplos/        modelos e peças copiados para ~/forja na primeira execução
 ```
 
 ## Segurança
