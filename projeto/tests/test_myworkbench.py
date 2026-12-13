@@ -403,3 +403,27 @@ def test_migra_dados_do_nome_antigo(tmp_path, monkeypatch):
         "from myworkbench.peca import Peca\nimport myworkbench.biblioteca\nx = 'forja'\n")
     locais.preparar_dados()                                     # segunda vez: nada muda
     assert (novo / "modelos" / "m.json").exists()
+
+
+def test_todos_os_modulos_importam():
+    import importlib
+    import pkgutil
+    import myworkbench
+    nomes = [m.name for m in pkgutil.walk_packages(myworkbench.__path__, "myworkbench.")]
+    assert "myworkbench.janela" in nomes
+    for nome in nomes:
+        importlib.import_module(nome)          # o PyInstaller pula em silêncio um módulo que não compila
+
+
+def test_atalho_no_menu(tmp_path, monkeypatch):
+    import sys
+    from pathlib import Path
+    from myworkbench import janela
+    if not sys.platform.startswith("linux"):
+        pytest.skip("atalho automático só no Linux")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    desktop = Path(janela.instalar_atalho())
+    texto = desktop.read_text(encoding="utf-8")
+    assert desktop == tmp_path / ".local/share/applications/myworkbench.desktop"
+    assert "Name=MyWorkBench\n" in texto and "StartupWMClass=myworkbench\n" in texto
+    assert (tmp_path / ".local/share/icons/hicolor/256x256/apps/myworkbench.png").exists()

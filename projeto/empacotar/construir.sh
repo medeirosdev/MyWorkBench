@@ -4,6 +4,7 @@
 #   ./empacotar/construir.sh --sem-pacote
 set -euo pipefail
 cd "$(dirname "$0")/.."
+.venv/bin/python -m compileall -q src/myworkbench     # erro de sintaxe para aqui (o PyInstaller pularia o módulo calado)
 .venv/bin/python -m PyInstaller --noconfirm --clean --distpath dist --workpath build empacotar/myworkbench.spec
 echo
 echo "Pronto: dist/myworkbench/myworkbench   (dist/myworkbench/myworkbench atalho  põe no menu de aplicativos)"

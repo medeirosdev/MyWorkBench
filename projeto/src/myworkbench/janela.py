@@ -144,8 +144,7 @@ def instalar_atalho() -> str:
     desktop.write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=MyWorkBench
-"
+        "Name=MyWorkBench\n"
         "GenericName=Modelador 3D\n"
         "Comment=Peças 3D paramétricas: STEP para CAD, 3MF/STL para impressão\n"
         f'Exec="{_comando_proprio()}"\n'
