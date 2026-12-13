@@ -54,16 +54,123 @@ def test_garra_imprime_sem_balanco():
     assert not any("balanço" in c.texto for c in r.checagens if c.nivel != "ok")
 
 
-def test_api():
+def _op(id, tipo, ref=None, /, **params):
+    return {"id": id, "tipo": tipo, "params": params, "ref": ref or {}}
+
+
+def _gerar(*ops):
+    return motor.gerar_modelo({"nome": "t", "operacoes": list(ops)})
+
+
+def test_modelo_do_zero():
+    r = _gerar(_op("a", "caixa", comprimento=40, largura=20, altura=10),
+               _op("b", "cilindro", diametro=10, altura=15, z=10),
+               _op("c", "furo", rosca="M3", tipo="Passante", x=12, z=10),
+               _op("d", "filete", raio=2, selecao="Verticais"),
+               _op("e", "chanfro", {"arestas": [[0, 10, 10]]}, distancia=0.5, selecao="Escolhidas"))
+    assert r.erros == {}
+    assert r.solido.is_valid
+    x, y, z = r.resumo()["dimensoes"]
+    assert (x, y, z) == (pytest.approx(40), pytest.approx(20), pytest.approx(25))
+    assert r.solido.volume < 40 * 20 * 10 + 3.1416 * 25 * 15
+
+
+def test_erro_fica_na_operacao():
+    r = _gerar(_op("a", "caixa"), _op("b", "furo", rosca="M99", z=10),
+               _op("c", "filete", {"arestas": [[500, 500, 500]]}, raio=1, selecao="Escolhidas"),
+               _op("d", "cilindro", diametro=5, altura=5, z=10))
+    assert set(r.erros) == {"b", "c"}
+    assert r.solido is not None and r.solido.is_valid      # as outras continuam valendo
+    assert r.resumo()["dimensoes"][2] == pytest.approx(15)
+
+
+def test_operacao_inativa_nao_conta():
+    base = _op("a", "caixa", comprimento=30, largura=30, altura=5)
+    furo = {**_op("b", "cilindro", diametro=10, altura=5, modo="Remover"), "ativo": False}
+    assert _gerar(base, furo).solido.volume == pytest.approx(30 * 30 * 5)
+
+
+def test_padrao_linear_e_circular():
+    base = _op("a", "caixa", comprimento=60, largura=60, altura=5)
+    um = _gerar(base, _op("b", "cilindro", diametro=4, altura=5, x=20, modo="Remover")).solido.volume
+    lin = _gerar(base, _op("b", "cilindro", diametro=4, altura=5, x=-20, modo="Remover"),
+                 _op("c", "padrao", alvo="b", tipo="Linear", quantidade=3, direcao="X", passo=15)).solido.volume
+    cir = _gerar(base, _op("b", "cilindro", diametro=4, altura=5, x=20, modo="Remover"),
+                 _op("c", "padrao", alvo="b", tipo="Circular", quantidade=6, direcao="Z", angulo=360)).solido.volume
+    furo = 60 * 60 * 5 - um
+    assert 60 * 60 * 5 - lin == pytest.approx(3 * furo, rel=1e-3)
+    assert 60 * 60 * 5 - cir == pytest.approx(6 * furo, rel=1e-3)
+
+
+def test_casca_com_face_aberta():
+    r = _gerar(_op("a", "caixa", comprimento=30, largura=30, altura=20),
+               _op("b", "casca", {"faces": [[0, 0, 20]]}, espessura=2))
+    assert r.erros == {}
+    assert r.solido.volume == pytest.approx(30 * 30 * 20 - 26 * 26 * 18, rel=0.02)
+
+
+def test_espelhar_e_mover():
+    r = _gerar(_op("a", "caixa", comprimento=10, largura=10, altura=10, x=10),
+               _op("b", "espelhar", plano="YZ (espelha X)", manter=True),
+               _op("c", "mover", dz=5))
+    assert r.erros == {}
+    bb = r.solido.bounding_box()
+    assert (bb.min.X, bb.max.X, bb.min.Z) == (pytest.approx(-15), pytest.approx(15), pytest.approx(5))
+
+
+def test_peca_da_biblioteca_como_operacao():
+    garra = motor.gerar(registro.obter("garra_deslizante").peca)
+    r = _gerar(_op("a", "peca", peca="garra_deslizante"))
+    assert r.erros == {}
+    assert r.solido.volume == pytest.approx(garra.solido.volume)
+    assert any(p["id"] == "largura" for p in r.esquemas["a"])      # parâmetros da peça viram da operação
+
+
+def test_api(tmp_path, monkeypatch):
+    from forja import modelos
+    monkeypatch.setattr(modelos, "PASTA", tmp_path)
     c = TestClient(__import__("forja.servidor", fromlist=["app"]).app)
     est = c.get("/api/estado").json()
     assert {"garra_deslizante", "placa_breadboard"} <= {p["id"] for p in est["pecas"]}
-    r = c.post("/api/pecas/garra_deslizante/gerar", json={"valores": {"largura": 30}, "material": "PLA"})
-    assert r.status_code == 200 and r.json()["dimensoes"][1] == pytest.approx(30)
-    assert c.post("/api/pecas/garra_deslizante/gerar", json={"valores": {"largura": 999}}).status_code == 422
-    r = c.post("/api/pecas/garra_deslizante/exportar", json={"formato": "step"})
+    assert {"caixa", "furo", "filete", "casca", "padrao"} <= {o["id"] for o in est["operacoes"]}
+    mid = c.post("/api/modelos", json={"nome": "Meu suporte"}).json()["id"]
+    doc = {"nome": "Meu suporte", "operacoes": [_op("a", "caixa"), _op("b", "furo", z=10)]}
+    assert c.put(f"/api/modelos/{mid}", json={"modelo": doc}).status_code == 200
+    assert c.get(f"/api/modelos/{mid}").json()["operacoes"][1]["tipo"] == "furo"
+    assert [m["id"] for m in c.get("/api/modelos").json()] == [mid]
+    r = c.post("/api/modelo/gerar", json={"modelo": doc}).json()
+    assert r["erros"] == {} and r["malha"]["indices"] and r["dimensoes"] == [40, 20, 10]
+    r = c.post("/api/modelo/exportar", json={"modelo": doc, "formato": "step"})
     assert r.status_code == 200 and b"ISO-10303-21" in r.content[:200]
+    vazio = c.post("/api/modelo/gerar", json={"modelo": {"operacoes": []}}).json()
+    assert vazio["malha"] is None
+    assert c.post("/api/modelo/exportar", json={"modelo": {"operacoes": []}, "formato": "stl"}).status_code == 422
+    assert c.post("/api/modelos", json={"nome": "x", "peca": "garra_deslizante"}).json()["modelo"]["operacoes"][0]["tipo"] == "peca"
+    assert c.delete(f"/api/modelos/{mid}").status_code == 200
+    assert c.get(f"/api/modelos/{mid}").status_code == 404
     assert c.get("/api/pecas/nao_existe").status_code == 404
+
+
+class FalsoModelo:
+    def __init__(self, respostas):
+        self.respostas, self.prompts = list(respostas), []
+
+    def pedir(self, prompt, *, schema, sistema="", sessao=None):
+        self.prompts.append(prompt)
+        return RespostaIA({"explicacao": "feito", "modelo": self.respostas.pop(0)}, "s1")
+
+
+def test_ia_modelo_corrige(monkeypatch):
+    from forja.ia import modelo_ia
+    ruim = {"nome": "Calço", "operacoes": [_op("op1", "caixa"), _op("op2", "furo", rosca="M99", z=10)]}
+    bom = {"nome": "Calço", "operacoes": [_op("op1", "caixa"), _op("op2", "furo", rosca="M3", z=10)]}
+    falso = FalsoModelo([ruim, bom])
+    monkeypatch.setattr(modelo_ia, "provedor", lambda _id: falso)
+    r = modelo_ia.executar("um calço com furo", {"nome": "x", "operacoes": []})
+    assert r.ok, r.erro
+    assert [t["ok"] for t in r.tentativas] == [False, True]
+    assert "op2" in falso.prompts[1]
+    assert r.modelo["operacoes"][1]["params"]["rosca"] == "M3"
 
 
 CODIGO_BOM = '''

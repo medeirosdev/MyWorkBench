@@ -14,11 +14,13 @@
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20.5 7.25v9.5L12 21.5 3.5 16.75v-9.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 12 20.5 7.25M12 12v9.5M12 12 3.5 7.25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" opacity=".55"/></svg>
       <span class="nome-app">forja</span>
       <span class="sep">/</span>
-      <span id="trilha-projeto" class="trilha-projeto"></span>
-      <span class="sep" id="trilha-sep">/</span>
-      <span id="trilha-peca" class="trilha-peca"></span>
+      <label for="nome-modelo" class="so-leitor">Nome do modelo</label>
+      <input id="nome-modelo" class="nome-modelo" type="text" spellcheck="false">
+      <span id="salvo" class="salvo" aria-live="polite"></span>
     </div>
     <div class="acoes">
+      <button type="button" class="botao-icone" id="desfazer" aria-label="Desfazer (Ctrl Z)" title="Desfazer (Ctrl Z)"></button>
+      <button type="button" class="botao-icone" id="refazer" aria-label="Refazer (Ctrl Shift Z)" title="Refazer (Ctrl Shift Z)"></button>
       <button type="button" class="botao secundario" id="abrir-biblioteca">Biblioteca <kbd>Ctrl K</kbd></button>
       <div class="ancora">
         <button type="button" class="botao primario" id="abrir-exportar" aria-haspopup="menu" aria-expanded="false">Exportar
@@ -38,9 +40,12 @@
         <button type="button" data-vista="topo" aria-pressed="false">Topo</button>
         <button type="button" data-vista="lado" aria-pressed="false">Lado</button>
       </div>
-      <div class="medidas" aria-live="polite">
-        <span id="dims"></span>
-        <span id="volume"></span>
+      <div class="medidas" aria-live="polite"><span id="dims"></span><span id="volume"></span></div>
+      <nav class="ferramentas" id="ferramentas" aria-label="Ferramentas"></nav>
+      <div class="dica" id="dica" hidden></div>
+      <div class="vazio" id="vazio" hidden>
+        <p class="vazio-titulo">Comece uma peça</p>
+        <p>Escolha um sólido à esquerda e clique na mesa, ou descreva a peça para a IA aqui embaixo.</p>
       </div>
       <svg class="gizmo" id="gizmo" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Eixos X, Y e Z"></svg>
       <div class="carregando" id="carregando" hidden></div>
@@ -48,12 +53,9 @@
       <div class="ia">
         <div class="ia-cartao" id="ia-cartao" hidden></div>
         <form class="ia-barra" id="ia-form" autocomplete="off">
-          <button type="button" class="ia-modo" id="ia-modo" aria-pressed="false" title="Criar uma peça nova em vez de editar esta">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 9.4 6.6 14.5 8 9.4 9.4 8 14.5 6.6 9.4 1.5 8 6.6 6.6Z" fill="currentColor"/></svg>
-            <span id="ia-modo-rotulo">Editar</span>
-          </button>
+          <span class="ia-icone" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5 9.4 6.6 14.5 8 9.4 9.4 8 14.5 6.6 9.4 1.5 8 6.6 6.6Z" fill="currentColor"/></svg></span>
           <label for="ia-texto" class="so-leitor">Pedido para a IA</label>
-          <input id="ia-texto" type="text" placeholder="Descreva o que mudar nesta peça…">
+          <input id="ia-texto" type="text" placeholder="Descreva a peça ou o que mudar…">
           <div class="segmentado pequeno" role="group" aria-label="Provedor de IA" id="ia-provedores"></div>
           <button type="submit" class="ia-enviar" id="ia-enviar" aria-label="Enviar pedido">
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -62,12 +64,12 @@
       </div>
     </section>
 
-    <aside class="painel" aria-label="Parâmetros da peça">
-      <div class="painel-cabeca">
-        <h1 id="peca-nome">…</h1>
-        <p id="peca-descricao"></p>
-      </div>
-      <div id="grupos"></div>
+    <aside class="painel" aria-label="Modelo">
+      <section class="grupo">
+        <h2>Histórico</h2>
+        <ol class="historico" id="historico"></ol>
+      </section>
+      <section class="editor" id="editor"></section>
       <section class="grupo">
         <div class="grupo-titulo">
           <h2>Impressão 3D</h2>
@@ -77,18 +79,21 @@
           <label for="material">Material</label>
           <select id="material"></select>
         </div>
+        <div class="linha">
+          <label for="orientacao">Orientação</label>
+          <select id="orientacao"></select>
+        </div>
         <ul class="checagens" id="checagens"></ul>
-        <p class="nota" id="notas-impressao"></p>
       </section>
     </aside>
   </main>
 </div>
 
 <div class="paleta-fundo" id="paleta" hidden>
-  <div class="paleta" role="dialog" aria-modal="true" aria-label="Biblioteca de peças">
-    <label for="paleta-busca" class="so-leitor">Buscar peça</label>
-    <input id="paleta-busca" type="text" placeholder="Buscar peça…" autocomplete="off">
-    <ul id="paleta-lista" role="listbox" aria-label="Peças"></ul>
+  <div class="paleta" role="dialog" aria-modal="true" aria-label="Biblioteca">
+    <label for="paleta-busca" class="so-leitor">Buscar</label>
+    <input id="paleta-busca" type="text" placeholder="Buscar modelo ou peça…" autocomplete="off">
+    <ul id="paleta-lista" role="listbox" aria-label="Resultados"></ul>
   </div>
 </div>
 </body>

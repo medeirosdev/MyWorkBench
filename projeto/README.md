@@ -1,10 +1,11 @@
 # forja (nome provisório)
 
-Ferramenta para fazer peças, suportes e adaptadores 3D a partir de parâmetros. Gera:
+Modelador de peças, suportes e adaptadores 3D. Você cria do zero ou parte de uma peça da biblioteca, e cada passo
+(caixa, cilindro, furo, filete, casca, padrão...) fica num histórico que se edita a qualquer momento. Gera:
 
 - **STEP**: sólido editável em SolidWorks, Fusion, FreeCAD e Inventor;
 - **3MF / STL**: para o fatiador, já na orientação de impressão e com checagens de imprimibilidade;
-- **AI Assist**: você descreve a peça e o Claude CLI ou o `agy` escreve o código usando a biblioteca. A forja executa, checa e devolve os erros para a IA corrigir.
+- **AI Assist**: você descreve a peça ou a mudança, e o Claude CLI ou o `agy` devolve o histórico de operações. A forja recalcula, checa e devolve os erros para a IA corrigir.
 
 O kernel é o [build123d](https://github.com/gumyr/build123d), sobre OpenCASCADE.
 O planejamento está em [../planejamento/](../planejamento/) e o sistema visual em [DESIGN.md](DESIGN.md).
@@ -27,20 +28,31 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/forja ia "aumente a parede para 3 mm" --peca garra_deslizante --provedor agy
 ```
 
-**Interface.** A tela mostra a peça, o painel de parâmetros e a barra da IA:
+**Interface.** A tela mostra a peça, as ferramentas à esquerda, o histórico com o editor à direita e a barra da IA embaixo.
 
-- os parâmetros redesenham a peça e as checagens na hora;
-- **Ctrl K** abre a biblioteca;
-- **Exportar** baixa STEP, 3MF ou STL;
-- na barra da IA, **Editar** muda a peça aberta e **Nova** cria outra;
-- duplo clique na vista reenquadra a peça.
+| Ação | Como |
+|---|---|
+| Caixa, cilindro, cone, esfera | escolha a ferramenta e clique na mesa ou numa face (o sólido nasce apoiado nela) |
+| Furo, rasgo, texto | escolha a ferramenta e clique na face de entrada |
+| Filete, chanfro | clique nas arestas; **Enter** conclui. Também dá para usar "Todas" ou "Verticais" |
+| Casca | clique nas faces que ficam abertas |
+| Espelhar, padrão, mover | entram no fim do histórico; ajuste no editor |
+| Editar um passo | clique nele no histórico. O olho desliga o passo; **Delete** apaga |
+| Desfazer / refazer | **Ctrl Z** / **Ctrl Shift Z** |
+| Biblioteca, modelos, novo | **Ctrl K** |
+| Exportar | STEP, 3MF ou STL |
 
-## Peças
+Cada modelo é salvo sozinho em `modelos/<id>.json`. Apagar manda o arquivo para `modelos/.lixeira/`.
+
+## Peças da biblioteca
+
+As peças da biblioteca são modelos paramétricos em código: entram no histórico como um passo, com os seus parâmetros, e
+dá para continuar modelando por cima.
 
 | Pasta | O que é |
 |---|---|
 | `src/forja/pecas/` | Biblioteca: garra deslizante (THMS600) e placa para breadboard |
-| `pecas_usuario/` | Suas peças e as criadas pela IA; editar o arquivo atualiza a interface |
+| `pecas_usuario/` | Suas peças em código e as que o `forja ia` criar; editar o arquivo atualiza a interface |
 
 Uma peça é um arquivo `.py` que define `PECA = Peca(...)`, com:
 
@@ -60,9 +72,11 @@ src/forja/
   biblioteca/    fixadores (DIN 912, ISO 4032, insertos), placas, rasgos, grades, padrões ópticos
   checagens/     mesa, balanço acima de 45°, pontes
   exportar/      STEP, 3MF, STL e a malha para a vista web
-  motor.py       valida, constrói, orienta para impressão, checa
+  modelo.py      operações do modelador e o recálculo do histórico (com cache por prefixo)
+  modelos.py     modelos salvos em modelos/*.json
+  motor.py       valida, constrói, orienta para impressão (automática), checa
   registro.py    biblioteca + pecas_usuario/ (recarrega ao mudar)
-  ia/            provedores claude/agy, contexto para a IA, laço gerar → validar → corrigir
+  ia/            provedores claude/agy; IA sobre o histórico (modelo_ia) e sobre peças em código (laco)
   servidor.py    API FastAPI + interface
   web/           interface (three.js e fontes copiadas para funcionar offline)
 tests/
@@ -70,7 +84,7 @@ tests/
 
 ## Segurança
 
-O código das peças, inclusive o gerado pela IA, é Python executado na sua máquina. A forja valida cada rascunho
+Na interface, a IA só devolve dados (o histórico em JSON), nunca código. O código das peças em `pecas_usuario/`, inclusive o gerado por `forja ia`, é Python executado na sua máquina. A forja valida cada rascunho
 num subprocesso com tempo-limite antes de aceitá-lo. O servidor escuta só em `127.0.0.1`. A IA não grava
 arquivos: os CLIs rodam numa pasta temporária vazia (o `claude` também sem ferramentas, com `--tools ""`), e quem grava é a forja.
 

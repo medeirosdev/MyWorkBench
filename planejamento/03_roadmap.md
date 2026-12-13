@@ -64,3 +64,17 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [x] Servidor local (FastAPI): `/api/estado`, `/api/pecas/{id}`, `/gerar` (malha + checagens), `/exportar`, `/api/ia`.
 - [x] Front three.js seguindo o DESIGN.md: vista com órbita, painel gerado dos parâmetros, barra da IA.
 - [x] Ctrl K para a biblioteca; menu Exportar (STEP, 3MF, STL). Falta: PDF, que depende da Fase 5.
+
+## Fase 8: modelador (D8)
+- [x] Histórico de operações recalculado em ordem, com cache por prefixo; o erro de um passo fica nele e os outros continuam.
+- [x] Sólidos (caixa, cilindro, cone, esfera; adicionar, remover ou interseção), peça da biblioteca como passo.
+- [x] Recursos na face clicada: furo (rebaixado, passante, porca, inserto), rasgo, texto gravado ou em relevo.
+- [x] Modificar: filete e chanfro (arestas escolhidas, todas ou verticais), casca, espelhar, padrão linear/circular, mover.
+- [x] Seleção na vista: ponto na mesa ou na face, face e aresta com destaque; desfazer/refazer; autosave em `modelos/`.
+- [x] Orientação de impressão automática (6 opções, menor área de balanço).
+- [x] IA sobre o histórico (`/api/ia/modelo`), com recálculo e correção.
+- [ ] Esboço 2D + extrusão/revolução (perfis livres).
+- [ ] Reordenar passos arrastando no histórico; duplicar passo.
+- [ ] Medir na vista (distância entre pontos/faces).
+- [ ] Exportar o histórico como FreeCAD paramétrico (.FCStd).
+

@@ -70,3 +70,44 @@ def na_mesa(solido, rotacao=(0.0, 0.0, 0.0)):
         solido = Rot(*rotacao) * solido
     bb = solido.bounding_box()
     return Pos(-bb.center().X, -bb.center().Y, -bb.min.Z) * solido
+
+
+# ---------------------------------------------------------------- modelos (histórico de operações)
+@dataclass
+class ResultadoGerado:
+    modelo: dict
+    solido: object | None
+    solido_impressao: object | None
+    orientacao: str
+    erros: dict
+    esquemas: dict
+    checagens: list[Checagem]
+    ctx: Contexto
+
+    def resumo(self) -> dict:
+        out = {"modelo": self.modelo, "erros": self.erros, "esquemas": self.esquemas, "orientacao": self.orientacao,
+               "checagens": [c.como_dict() for c in self.checagens], "material": self.ctx.material.id}
+        if self.solido is not None:
+            x, y, z = dimensoes(self.solido)
+            vol = self.solido.volume / 1000.0
+            out.update(dimensoes=[round(x, 2), round(y, 2), round(z, 2)], volume_cm3=round(vol, 3),
+                       massa_g=round(vol * self.ctx.material.densidade, 2))
+        return out
+
+
+def gerar_modelo(modelo_doc: dict) -> ResultadoGerado:
+    from .checagens import ORIENTACOES, melhor_orientacao
+    from .modelo import construir
+
+    r = construir(modelo_doc)
+    m = r.modelo
+    ctx = Contexto.de(m["material"])
+    if r.solido is None:
+        return ResultadoGerado(m, None, None, "", r.erros, r.esquemas, [], ctx)
+    if m["impressao"] in ORIENTACOES:
+        nome, rot = m["impressao"], ORIENTACOES[m["impressao"]]
+    else:
+        nome, rot = melhor_orientacao(r.solido)
+    impressao = na_mesa(r.solido, rot)
+    checks = checar_geral(impressao, ctx)
+    return ResultadoGerado(m, r.solido, impressao, nome, r.erros, r.esquemas, checks, ctx)

@@ -46,6 +46,8 @@ class Param:
             return "escolha"
         if isinstance(self.padrao, bool):
             return "booleano"
+        if isinstance(self.padrao, str):
+            return "texto"
         return "numero"
 
     def validar(self, valor: Any) -> Any:
@@ -56,7 +58,9 @@ class Param:
                 raise ErroParametro(f"{self.rotulo}: '{valor}' não é uma opção ({', '.join(self.opcoes)}).")
             return valor
         if self.tipo == "booleano":
-            return bool(valor)
+            return valor if isinstance(valor, bool) else str(valor).lower() in ("true", "1", "sim")
+        if self.tipo == "texto":
+            return str(valor)[:200]
         try:
             v = float(valor)
         except (TypeError, ValueError):

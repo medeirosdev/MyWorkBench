@@ -1,0 +1,152 @@
+{
+ "nome": "Suporte em L (IA)",
+ "material": "PETG",
+ "impressao": "Automática",
+ "operacoes": [
+  {
+   "id": "op1",
+   "tipo": "caixa",
+   "nome": "Base",
+   "params": {
+    "comprimento": 50,
+    "largura": 40,
+    "altura": 5,
+    "modo": "Adicionar",
+    "x": 0,
+    "y": 0,
+    "z": 0,
+    "rx": 0,
+    "ry": 0,
+    "rz": 0
+   },
+   "ref": {},
+   "ativo": true
+  },
+  {
+   "id": "op2",
+   "tipo": "caixa",
+   "nome": "Parede vertical",
+   "params": {
+    "comprimento": 5,
+    "largura": 40,
+    "altura": 35,
+    "modo": "Adicionar",
+    "x": -22.5,
+    "y": 0,
+    "z": 0,
+    "rx": 0,
+    "ry": 0,
+    "rz": 0
+   },
+   "ref": {},
+   "ativo": true
+  },
+  {
+   "id": "op3",
+   "tipo": "filete",
+   "nome": "Arredondar cantos",
+   "params": {
+    "raio": 3,
+    "selecao": "Escolhidas"
+   },
+   "ref": {
+    "arestas": [
+     [
+      25,
+      20,
+      2.5
+     ],
+     [
+      25,
+      -20,
+      2.5
+     ],
+     [
+      -25,
+      20,
+      17.5
+     ],
+     [
+      -25,
+      -20,
+      17.5
+     ]
+    ]
+   },
+   "ativo": true
+  },
+  {
+   "id": "op4",
+   "tipo": "filete",
+   "nome": "Reforço interno",
+   "params": {
+    "raio": 3,
+    "selecao": "Escolhidas"
+   },
+   "ref": {
+    "arestas": [
+     [
+      -20,
+      0,
+      5
+     ]
+    ]
+   },
+   "ativo": true
+  },
+  {
+   "id": "op5",
+   "tipo": "furo",
+   "nome": "Furo M4 1",
+   "params": {
+    "rosca": "M4",
+    "tipo": "Cabeça rebaixada",
+    "profundidade": 5,
+    "x": 5,
+    "y": 12,
+    "z": 5,
+    "rx": 0,
+    "ry": 0,
+    "rz": 0
+   },
+   "ref": {},
+   "ativo": true
+  },
+  {
+   "id": "op6",
+   "tipo": "furo",
+   "nome": "Furo M4 2",
+   "params": {
+    "rosca": "M4",
+    "tipo": "Cabeça rebaixada",
+    "profundidade": 5,
+    "x": 5,
+    "y": -12,
+    "z": 5,
+    "rx": 0,
+    "ry": 0,
+    "rz": 0
+   },
+   "ref": {},
+   "ativo": true
+  },
+  {
+   "id": "op7",
+   "tipo": "rasgo",
+   "nome": "Rasgo parede",
+   "params": {
+    "comprimento": 15,
+    "largura": 4.5,
+    "profundidade": 6,
+    "x": -20,
+    "y": 0,
+    "z": 22,
+    "rx": 0,
+    "ry": 90,
+    "rz": 0
+   },
+   "ref": {},
+   "ativo": true
+  }
+ ]
+}

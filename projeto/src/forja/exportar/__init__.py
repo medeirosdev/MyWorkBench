@@ -42,6 +42,7 @@ def malha_web(peca, tolerancia: float = 0.03, angular: float = 0.25) -> dict:
     """
     posicoes: list[float] = []
     indices: list[int] = []
+    faces_n: list[int] = []          # triângulos de cada face, na ordem (para saber qual face foi clicada)
     for face in peca.faces():
         verts, tris = face.tessellate(tolerancia, angular)
         base = len(posicoes) // 3
@@ -49,11 +50,18 @@ def malha_web(peca, tolerancia: float = 0.03, angular: float = 0.25) -> dict:
             posicoes += [round(v.X, 4), round(v.Y, 4), round(v.Z, 4)]
         for t in tris:
             indices += [base + t[0], base + t[1], base + t[2]]
+        faces_n.append(len(tris))
 
     arestas: list[float] = []
+    arestas_n: list[int] = []        # segmentos de cada aresta, na ordem
+    arestas_meio: list[float] = []   # ponto do meio de cada aresta: é a referência guardada no filete/chanfro
     for e in peca.edges():
         n = 1 if e.geom_type == GeomType.LINE else max(8, min(96, int(e.length / 0.6)))
         pts = [e @ (i / n) for i in range(n + 1)]
         for a, b in zip(pts, pts[1:]):
             arestas += [round(a.X, 4), round(a.Y, 4), round(a.Z, 4), round(b.X, 4), round(b.Y, 4), round(b.Z, 4)]
-    return {"posicoes": posicoes, "indices": indices, "arestas": arestas}
+        arestas_n.append(n)
+        m = e @ 0.5
+        arestas_meio += [round(m.X, 4), round(m.Y, 4), round(m.Z, 4)]
+    return {"posicoes": posicoes, "indices": indices, "faces_n": faces_n,
+            "arestas": arestas, "arestas_n": arestas_n, "arestas_meio": arestas_meio}
