@@ -1,0 +1,66 @@
+# 03 · Roadmap
+
+Cada fase termina com algo que funciona e que eu uso de verdade.
+
+## Fase 0: prova de conceito
+- [x] Criar o venv (`uv`) e instalar o `build123d` (0.14); funciona no Python 3.12 desta máquina.
+- [x] Refazer **uma** peça do CNPEMIC, a `garra_THMS600` (24 × 14 × 9 mm, com guia, furo M4), como peça paramétrica em build123d.
+- [x] Exportar STEP, 3MF e STL (o STEP é reimportado como sólido nos testes, com o mesmo volume).
+- **Critério:**
+  - o STEP abre no FreeCAD como **sólido** (não malha), e dá para medir e editar;
+  - o 3MF fatia no slicer sem erros.
+
+## Fase 1: núcleo
+- [x] Classe `Peca`: parâmetros tipados (`Param`), validação de limites, `construir()`, `checar()` e orientação de impressão.
+- [x] Exportadores e pasta `saida/<peca>/`.
+- [x] CLI `forja listar | check | build | ia | servidor`.
+- [x] Testes: peças válidas, reimportação do STEP, API e laço da IA (com provedor falso).
+
+## Fase 2: biblioteca
+- [ ] **Fixadores métricos:**
+  - furo passante e escareado;
+  - alojamento de cabeça (DIN 912);
+  - porca sextavada embutida e canal de porca deslizante (como na placa do THMS600);
+  - inserto térmico.
+- [ ] **Blocos:** placa com furação em grade, rasgo oblongo, cantoneira com nervura, garra deslizante, grampo C, abraçadeira de poste.
+- [ ] **Padrões de laboratório óptico:**
+  - breadboard métrico M6 a 25 mm e imperial 1/4-20 a 1";
+  - poste Ø12,7 mm;
+  - cage de 30 mm (varetas Ø6);
+  - rosca SM1 como furo de passagem.
+- [x] Placa para breadboard (M6 · 25 mm e 1/4-20 · 1 pol).
+- [ ] Portar as peças do CNPEMIC para a biblioteca: placa adaptadora, garra, grampo C, barra extensora, calço, suporte do puck, pegador e berço do grid.
+
+## Fase 3: montagem
+- [ ] Posicionar as peças por juntas (`RigidJoint`, `RevoluteJoint`…).
+- [ ] Checar a interferência entre as peças.
+- [ ] Vista explodida.
+- [ ] BOM automática: peças impressas e fixadores comprados, em Markdown/CSV.
+
+## Fase 4: impressão 3D
+- [ ] Perfis de impressora (mesa, bico) e de material (PETG, PLA, ABS/ASA: folgas e paredes).
+- [x] Checagens gerais: cabe na mesa, balanço acima de 45°, pontes.
+- [x] Orientação de impressão por peça. A garra original imprimia com o corpo suspenso em volta da guia; agora imprime virada.
+- [ ] **Checagens que faltam:**
+  - parede ≥ 2 × bico, de forma geral (hoje só nas checagens de cada peça);
+  - furo pequeno demais;
+  - orientação sugerida automaticamente.
+- [ ] Perfil da impressora real (por enquanto: genérico, 220 × 220 × 250 mm, bico 0,4).
+- [ ] Gerador de **corpo de prova de folga**: varredura de furos e encaixes, que substitui as versões `_TESTE` manuais.
+
+## Fase 5: documentação
+- [ ] Pranchas 2D com vistas HLR, cotas e carimbo, em SVG/PDF.
+- [ ] Relatório `.md` por peça: imagem, parâmetros, BOM e notas de impressão. É o mesmo formato do `PROPOSTA_suporte_setup.md`, só que gerado.
+
+## Fase 6: AI Assist
+- [x] Adaptadores `claude` e `agy` com a mesma interface (`forja/ia/provedores.py`).
+- [x] Contexto gerado automaticamente: resumo da API da biblioteca e exemplo.
+- [x] Laço gerar → executar → checar → corrigir, com N tentativas e sessão retomada.
+- [x] Comando `forja ia "<pedido>"` e barra da IA na interface, nos modos criar e editar. Falta: revisar.
+- [ ] Nota: dá para antecipar uma versão simples para depois da Fase 1. A IA já ajuda mesmo com a biblioteca pequena.
+
+## Fase 7: interface (pode começar em paralelo à Fase 2)
+- [x] Sistema visual ([`../projeto/DESIGN.md`](../projeto/DESIGN.md)) e protótipo da tela principal ([`prototipo/`](prototipo/)).
+- [x] Servidor local (FastAPI): `/api/estado`, `/api/pecas/{id}`, `/gerar` (malha + checagens), `/exportar`, `/api/ia`.
+- [x] Front three.js seguindo o DESIGN.md: vista com órbita, painel gerado dos parâmetros, barra da IA.
+- [x] Ctrl K para a biblioteca; menu Exportar (STEP, 3MF, STL). Falta: PDF, que depende da Fase 5.

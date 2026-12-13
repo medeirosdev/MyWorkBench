@@ -1,0 +1,21 @@
+# 04 · Decisões e perguntas em aberto
+
+## Decididas
+
+| # | Decisão | Por quê |
+|---|---|---|
+| D1 | Kernel: **build123d** sobre OpenCASCADE | É o único caminho sensato para gerar STEP de verdade em Python. |
+| D2 | Interface principal: **código + parâmetros + IA** (não CAD de mouse) | É onde eu e a IA rendemos; um CAD de mouse eu já tenho pronto (FreeCAD). |
+| D3 | A IA compõe **blocos da biblioteca** e não gera geometria crua | Assim o resultado é validável; foi o problema dos scripts do CNPEMIC. |
+| D4 | AI Assist com o **Claude CLI e o `agy`** (Antigravity), por subprocesso em modo `-p` + JSON Schema | Os dois já estão instalados e têm o mesmo formato de chamada. |
+| D5 | Nome provisório do pacote: **`forja`** | Pode trocar. |
+| D6 | Interface com **tela limpa**: peça no centro, painel de parâmetros, barra da IA; o resto sob demanda (Ctrl K, menus). Sistema visual em [`../projeto/DESIGN.md`](../projeto/DESIGN.md) | É um pedido explícito: "bonito, moderno, intuitivo e a tela precisa ser LIMPA". |
+| D7 | Commits **sem nenhuma autoria de IA** | É um pedido explícito. |
+
+## Em aberto (preciso responder)
+
+1. **Qual impressora e qual fatiador?** Mesa (mm), bico e material de costume (o CNPEMIC usou PETG).
+2. **Que CAD as outras pessoas do CNPEM usam?** SolidWorks, Inventor ou Fusion? Isso define a versão do STEP (AP214 ou AP242) e se vale gerar DXF para a oficina.
+3. **Uso só meu ou também do laboratório?** Isso decide a instalação no Windows, a licença e a interface web.
+4. **Usinagem também?** Algumas peças podem ir para a oficina (alumínio). Nesse caso as pranchas com tolerâncias ganham prioridade.
+5. **Git e GitHub:** versionar já desde a Fase 0?

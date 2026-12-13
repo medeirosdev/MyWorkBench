@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>forja: editor de peça</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0C0E}
+a{color:#B4B9C2}a:hover{color:#F1F2F4}
+input[type=range]{accent-color:#FF7A2F;width:100%;height:20px;margin:0;cursor:pointer}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid rgba(255,122,47,.6);outline-offset:2px}
+input::placeholder{color:#7D838D}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #0B0C0E; color: #F1F2F4; font-family: Inter, system-ui, sans-serif; font-size: 14px; box-sizing: border-box">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; min-height: 52px; box-sizing: border-box">
+    <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20.5 7.25v9.5L12 21.5 3.5 16.75v-9.5Z" fill="none" stroke="#FF7A2F" stroke-width="1.8" stroke-linejoin="round"></path><path d="M12 12 20.5 7.25M12 12v9.5M12 12 3.5 7.25" fill="none" stroke="#FF7A2F" stroke-width="1.8" stroke-linejoin="round" opacity=".55"></path></svg>
+      <span style="font-weight: 600; font-size: 15px; letter-spacing: -0.2px">forja</span>
+      <span style="color: #33363C">/</span>
+      <span style="color: #8A909A; white-space: nowrap">Suporte THMS600</span>
+      <span style="color: #33363C">/</span>
+      <span style="font-weight: 500; white-space: nowrap">Garra</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: relative">
+      <button type="button" style="height: 36px; padding: 0 12px; display: flex; align-items: center; gap: 8px; background: transparent; color: #B4B9C2; border: 1px solid #25272C; border-radius: 8px; font-size: 13px">Biblioteca <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8A909A; border: 1px solid #33363C; border-radius: 4px; padding: 1px 5px">Ctrl K</span></button>
+      <button type="button" style="height: 36px; padding: 0 12px; background: transparent; color: #B4B9C2; border: 1px solid #25272C; border-radius: 8px; font-size: 13px">Pranchas</button>
+      <button type="button" onClick="{{ toggleExport }}" aria-expanded="{{ exportOpen }}" style="height: 36px; padding: 0 14px; display: flex; align-items: center; gap: 8px; background: #FF7A2F; color: #170A03; border: 0; border-radius: 8px; font-size: 13px; font-weight: 600">Exportar <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="#170A03" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+      <sc-if value="{{ exportOpen }}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; right: 0; top: 44px; z-index: 5; width: 300px; background: #1B1C20; border: 1px solid #33363C; border-radius: 12px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.45)">
+          <sc-for list="{{ formats }}" as="fmt" hint-placeholder-count="4">
+            <button type="button" onClick="{{ fmt.pick }}" style="width: 100%; display: flex; align-items: baseline; gap: 12px; padding: 10px 10px; background: transparent; border: 0; border-radius: 8px; text-align: left; color: #F1F2F4; min-height: 44px">
+              <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500; width: 38px; color: #FF7A2F">{{ fmt.ext }}</span>
+              <span style="font-size: 13px; color: #B4B9C2">{{ fmt.desc }}</span>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+    </div>
+  </header>
+
+  <main style="flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 12px; padding: 0 12px 12px; min-height: 0">
+
+    <section aria-label="Visualização 3D" style="flex: 999 1 560px; min-width: 0; min-height: 600px; position: relative; background: #101114; border: 1px solid #1D1F23; border-radius: 16px; overflow: hidden">
+      <svg viewBox="0 0 900 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="{{ viewLabel }}" style="position: absolute; inset: 0; width: 100%; height: 100%">
+        <sc-for list="{{ grid }}" as="g" hint-placeholder-count="20">
+          <line x1="{{ g.x1 }}" y1="{{ g.y1 }}" x2="{{ g.x2 }}" y2="{{ g.y2 }}" stroke="{{ g.c }}" stroke-width="1"></line>
+        </sc-for>
+        <sc-for list="{{ shapes }}" as="s" hint-placeholder-count="6">
+          <polygon points="{{ s.pts }}" fill="{{ s.fill }}" stroke="#0B0C0E" stroke-width="1.3" stroke-linejoin="round"></polygon>
+        </sc-for>
+        <sc-for list="{{ hidden }}" as="h" hint-placeholder-count="4">
+          <line x1="{{ h.x1 }}" y1="{{ h.y1 }}" x2="{{ h.x2 }}" y2="{{ h.y2 }}" stroke="#5A606A" stroke-width="1.2" stroke-dasharray="5 4"></line>
+        </sc-for>
+      </svg>
+
+      <div role="group" aria-label="Vista" style="position: absolute; top: 14px; left: 14px; display: flex; gap: 2px; padding: 3px; background: #141518; border: 1px solid #25272C; border-radius: 10px">
+        <sc-for list="{{ views }}" as="v" hint-placeholder-count="4">
+          <sc-if value="{{ v.on }}" hint-placeholder-val="{{ false }}">
+            <button type="button" aria-pressed="true" style="height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: #26282D; color: #F1F2F4; font-size: 12px; font-weight: 500">{{ v.label }}</button>
+          </sc-if>
+          <sc-if value="{{ v.off }}" hint-placeholder-val="{{ true }}">
+            <button type="button" aria-pressed="false" onClick="{{ v.pick }}" style="height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #8A909A; font-size: 12px; font-weight: 500">{{ v.label }}</button>
+          </sc-if>
+        </sc-for>
+      </div>
+
+      <svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Eixos X, Y e Z" style="position: absolute; top: 10px; right: 10px">
+        <sc-for list="{{ axes }}" as="a" hint-placeholder-count="3">
+          <line x1="32" y1="34" x2="{{ a.x }}" y2="{{ a.y }}" stroke="{{ a.c }}" stroke-width="2" stroke-linecap="round"></line>
+          <text x="{{ a.tx }}" y="{{ a.ty }}" fill="{{ a.c }}" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle" dominant-baseline="middle">{{ a.n }}</text>
+        </sc-for>
+      </svg>
+
+      <div style="position: absolute; left: 18px; top: 60px; display: flex; flex-direction: column; gap: 2px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8A909A">
+        <span style="color: #B4B9C2">{{ dims }}</span>
+        <span>{{ volume }}</span>
+      </div>
+
+      <div style="position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(680px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 8px">
+        <sc-if value="{{ hasCmd }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; background: #141518; border: 1px solid #25272C; border-radius: 12px">
+            <div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+              <span style="font-size: 12px; color: #8A909A">No protótipo: o comando que a forja vai rodar</span>
+              <code style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F1F2F4; overflow-wrap: anywhere">{{ cmd }}</code>
+            </div>
+            <button type="button" onClick="{{ clearCmd }}" aria-label="Fechar" style="width: 28px; height: 28px; flex: none; background: transparent; border: 0; border-radius: 6px; color: #8A909A; display: flex; align-items: center; justify-content: center"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5 9.5 9.5M9.5 2.5 2.5 9.5" stroke="#8A909A" stroke-width="1.6" stroke-linecap="round"></path></svg></button>
+          </div>
+        </sc-if>
+        <div style="display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; background: #1B1C20; border: 1px solid #33363C; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.35)">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><path d="M8 1.5 9.4 6.6 14.5 8 9.4 9.4 8 14.5 6.6 9.4 1.5 8 6.6 6.6Z" fill="#FF7A2F"></path></svg>
+          <label for="pedido" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Pedido para a IA</label>
+          <input id="pedido" type="text" value="{{ prompt }}" onChange="{{ setPrompt }}" onKeyDown="{{ promptKey }}" placeholder="Descreva a peça ou o que mudar…" style="flex: 1 1 auto; min-width: 0; height: 40px; background: transparent; border: 0; outline: none; color: #F1F2F4; font-size: 14px; font-family: inherit">
+          <div role="group" aria-label="Provedor de IA" style="display: flex; gap: 2px; padding: 3px; background: #101114; border-radius: 9px; flex: none">
+            <sc-for list="{{ providers }}" as="p" hint-placeholder-count="2">
+              <sc-if value="{{ p.on }}" hint-placeholder-val="{{ false }}">
+                <button type="button" aria-pressed="true" style="height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: #26282D; color: #F1F2F4; font-size: 12px; font-weight: 500">{{ p.label }}</button>
+              </sc-if>
+              <sc-if value="{{ p.off }}" hint-placeholder-val="{{ true }}">
+                <button type="button" aria-pressed="false" onClick="{{ p.pick }}" style="height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #8A909A; font-size: 12px; font-weight: 500">{{ p.label }}</button>
+              </sc-if>
+            </sc-for>
+          </div>
+          <button type="button" onClick="{{ send }}" aria-label="Enviar pedido" style="width: 40px; height: 40px; flex: none; border: 0; border-radius: 10px; background: #FF7A2F; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="#170A03" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+        </div>
+      </div>
+    </section>
+
+    <aside aria-label="Parâmetros da peça" style="flex: 1 1 300px; max-width: 100%; min-width: 0; display: flex; flex-direction: column; background: #141518; border: 1px solid #1D1F23; border-radius: 16px; overflow: hidden">
+      <div style="padding: 18px 18px 14px; border-bottom: 1px solid #1F2125">
+        <h1 style="margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.2px">Garra deslizante</h1>
+        <p style="margin: 4px 0 0; font-size: 12px; color: #8A909A">Prende o THMS600 na placa adaptadora</p>
+      </div>
+
+      <div style="padding: 16px 18px; display: flex; flex-direction: column; gap: 16px; border-bottom: 1px solid #1F2125">
+        <h2 style="margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.6px; text-transform: uppercase; color: #8A909A">Dimensões</h2>
+        <sc-for list="{{ sliders }}" as="sl" hint-placeholder-count="3">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <div style="display: flex; justify-content: space-between; align-items: baseline">
+              <label for="{{ sl.id }}" style="font-size: 13px; color: #B4B9C2">{{ sl.label }}</label>
+              <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F1F2F4">{{ sl.text }}</span>
+            </div>
+            <input id="{{ sl.id }}" type="range" min="{{ sl.min }}" max="{{ sl.max }}" step="1" value="{{ sl.value }}" onChange="{{ sl.set }}">
+          </div>
+        </sc-for>
+      </div>
+
+      <div style="padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; border-bottom: 1px solid #1F2125">
+        <h2 style="margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.6px; text-transform: uppercase; color: #8A909A">Fixação e material</h2>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+          <span id="lbl-parafuso" style="font-size: 13px; color: #B4B9C2">Parafuso DIN 912</span>
+          <div role="group" aria-labelledby="lbl-parafuso" style="display: flex; gap: 2px; padding: 3px; background: #101114; border: 1px solid #25272C; border-radius: 9px">
+            <sc-for list="{{ screws }}" as="sc" hint-placeholder-count="3">
+              <sc-if value="{{ sc.on }}" hint-placeholder-val="{{ false }}">
+                <button type="button" aria-pressed="true" style="height: 30px; min-width: 40px; padding: 0 8px; border: 0; border-radius: 6px; background: #26282D; color: #F1F2F4; font-size: 12px; font-family: 'JetBrains Mono', monospace">{{ sc.label }}</button>
+              </sc-if>
+              <sc-if value="{{ sc.off }}" hint-placeholder-val="{{ true }}">
+                <button type="button" aria-pressed="false" onClick="{{ sc.pick }}" style="height: 30px; min-width: 40px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: #8A909A; font-size: 12px; font-family: 'JetBrains Mono', monospace">{{ sc.label }}</button>
+              </sc-if>
+            </sc-for>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+          <label for="material" style="font-size: 13px; color: #B4B9C2">Material</label>
+          <select id="material" value="{{ mat }}" onChange="{{ setMat }}" style="height: 36px; padding: 0 10px; background: #101114; color: #F1F2F4; border: 1px solid #25272C; border-radius: 8px; font-family: inherit; font-size: 13px">
+            <option value="PETG">PETG</option>
+            <option value="PLA">PLA</option>
+            <option value="ASA">ASA</option>
+          </select>
+        </div>
+        <p style="margin: 0; font-size: 12px; line-height: 1.5; color: #8A909A">{{ guideNote }}</p>
+      </div>
+
+      <div style="padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; justify-content: space-between; align-items: center">
+          <h2 style="margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.6px; text-transform: uppercase; color: #8A909A">Impressão 3D</h2>
+          <span style="font-size: 12px; font-weight: 500; color: {{ summaryColor }}">{{ summary }}</span>
+        </div>
+        <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+          <sc-for list="{{ checks }}" as="ck" hint-placeholder-count="4">
+            <li style="display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.45; color: #B4B9C2">
+              <span aria-hidden="true" style="flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: {{ ck.color }}"></span>
+              <span><span style="color: {{ ck.color }}; font-weight: 500">{{ ck.tag }}</span> {{ ck.text }}</span>
+            </li>
+          </sc-for>
+        </ul>
+      </div>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const W = st.W ?? 24, D = st.D ?? 14, H = st.H ?? 9;
+    const screw = st.screw ?? 'M4', mat = st.mat ?? 'PETG', view = st.view ?? 'iso', prov = st.prov ?? 'claude';
+    const prompt = st.prompt ?? '', cmd = st.cmd ?? '', exportOpen = !!st.exportOpen;
+    const set = (o) => this.setState(o);
+    const br = (n, d) => n.toFixed(d).replace('.', ',');
+
+    const SCREWS = { M3: { d: 3.4, head: 6.0, hh: 3.4 }, M4: { d: 4.5, head: 7.5, hh: 4.4 }, M5: { d: 5.5, head: 9.0, hh: 5.4 } };
+    const MATS = { PETG: { rho: 1.27, folga: 0.20 }, PLA: { rho: 1.24, folga: 0.15 }, ASA: { rho: 1.07, folga: 0.25 } };
+    const sc = SCREWS[screw], m = MATS[mat];
+    const slot = 6, gW = slot - 2 * m.folga, gH = 3, top = gH + H;
+
+    // projeção
+    const nz = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
+    const VIEWS = {
+      iso: { v: [1, 1, 1], ex: [1, -1, 0], ey: [-1, -1, 2], label: 'Isométrica' },
+      frente: { v: [0, -1, 0], ex: [1, 0, 0], ey: [0, 0, 1], label: 'Frente' },
+      topo: { v: [0, 0, 1], ex: [1, 0, 0], ey: [0, 1, 0], label: 'Topo' },
+      lado: { v: [1, 0, 0], ex: [0, 1, 0], ey: [0, 0, 1], label: 'Lado' }
+    };
+    const V = VIEWS[view], vd = nz(V.v), ex = nz(V.ex), ey = nz(V.ey);
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const S = 9, c3 = [W / 2, D / 2, top / 2];
+    const P = (p) => { const q = [p[0] - c3[0], p[1] - c3[1], p[2] - c3[2]]; return [450 + dot(q, ex) * S, 280 - dot(q, ey) * S]; };
+    const pts = (arr) => arr.map((p) => { const s = P(p); return s[0].toFixed(1) + ',' + s[1].toFixed(1); }).join(' ');
+
+    const FILL = { '0,0,1': '#E4E7EB', '1,0,0': '#9AA1AC', '0,1,0': '#BCC2CB', '0,-1,0': '#BCC2CB', '-1,0,0': '#9AA1AC', '0,0,-1': '#6E7580' };
+    const box = (x0, x1, y0, y1, z0, z1) => [
+      { n: [0, 0, 1], q: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], top: true },
+      { n: [0, 0, -1], q: [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]] },
+      { n: [1, 0, 0], q: [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]] },
+      { n: [-1, 0, 0], q: [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]] },
+      { n: [0, 1, 0], q: [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]] },
+      { n: [0, -1, 0], q: [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]] }
+    ];
+    const faces = [...box(0, W, D / 2 - gW / 2, D / 2 + gW / 2, 0, gH).map((f) => ({ ...f, top: false })), ...box(0, W, 0, D, gH, top)];
+    const items = [];
+    faces.forEach((f) => {
+      if (dot(f.n, vd) <= 1e-6) return;
+      const cen = f.q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4, a[2] + p[2] / 4], [0, 0, 0]);
+      const dep = dot(cen, vd);
+      items.push({ dep, pts: pts(f.q), fill: FILL[f.n.join(',')] });
+      if (f.top) {
+        const circ = (r) => Array.from({ length: 40 }, (_, i) => { const t = (i / 40) * Math.PI * 2; return [W / 2 + r * Math.cos(t), D / 2 + r * Math.sin(t), top]; });
+        items.push({ dep: dep + 0.001, pts: pts(circ(sc.head / 2)), fill: '#2B2E34' });
+        items.push({ dep: dep + 0.002, pts: pts(circ(sc.d / 2)), fill: '#15171A' });
+      }
+    });
+    items.sort((a, b) => a.dep - b.dep);
+    const shapes = items.map((i) => ({ pts: i.pts, fill: i.fill }));
+
+    // linhas ocultas (furo) nas vistas de frente e lado
+    const hidden = [];
+    if (view === 'frente' || view === 'lado') {
+      const ax = view === 'frente' ? 0 : 1, mid = ax === 0 ? W / 2 : D / 2;
+      const at = (u, z) => { const p = [W / 2, D / 2, z]; p[ax] = mid + u; return P(p); };
+      const seg = (a, b) => hidden.push({ x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: b[0].toFixed(1), y2: b[1].toFixed(1) });
+      const r = sc.d / 2, R = sc.head / 2, zb = top - sc.hh;
+      [-1, 1].forEach((k) => { seg(at(k * r, 0), at(k * r, zb)); seg(at(k * R, zb), at(k * R, top)); });
+      seg(at(-R, zb), at(R, zb));
+    }
+
+    // grade da mesa (z = 0)
+    const grid = [];
+    for (let x = -48; x <= 72; x += 8) { const a = P([x, -40, 0]), b = P([x, 56, 0]); grid.push({ x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: b[0].toFixed(1), y2: b[1].toFixed(1), c: x === 0 ? '#2A2D33' : '#1B1D21' }); }
+    for (let y = -40; y <= 56; y += 8) { const a = P([-48, y, 0]), b = P([72, y, 0]); grid.push({ x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: b[0].toFixed(1), y2: b[1].toFixed(1), c: y === 0 ? '#2A2D33' : '#1B1D21' }); }
+
+    // gizmo de eixos
+    const AX = [{ n: 'X', d: [1, 0, 0], c: '#F2706B' }, { n: 'Y', d: [0, 1, 0], c: '#5FD08F' }, { n: 'Z', d: [0, 0, 1], c: '#6AA8FF' }];
+    const axes = AX.map((a) => { const u = dot(a.d, ex), w = -dot(a.d, ey); return { n: a.n, c: a.c, x: (32 + u * 18).toFixed(1), y: (34 + w * 18).toFixed(1), tx: (32 + u * 26).toFixed(1), ty: (34 + w * 26).toFixed(1) }; });
+
+    // volume e checagens
+    const vol = W * D * H - Math.PI * (sc.d / 2) ** 2 * (H - sc.hh) - Math.PI * (sc.head / 2) ** 2 * sc.hh + W * gW * gH;
+    const wall = Math.min(W, D) / 2 - sc.head / 2, floor = H - sc.hh;
+    const OK = '#4CC38A', WARN = '#E9B949', ERR = '#FF6B6B';
+    const checks = [];
+    if (wall < 1.2) checks.push({ color: ERR, tag: 'Erro', text: 'parede em volta da cabeça do parafuso com ' + br(wall, 1) + ' mm (mínimo 1,2).' });
+    else if (wall < 1.6) checks.push({ color: WARN, tag: 'Aviso', text: 'parede em volta da cabeça com ' + br(wall, 1) + ' mm; o ideal é 1,6 ou mais.' });
+    else checks.push({ color: OK, tag: 'Ok', text: 'parede em volta da cabeça: ' + br(wall, 1) + ' mm.' });
+    if (floor < 2) checks.push({ color: WARN, tag: 'Aviso', text: 'só ' + br(floor, 1) + ' mm de material sob a cabeça; o ideal é 2 ou mais.' });
+    else checks.push({ color: OK, tag: 'Ok', text: br(floor, 1) + ' mm de material sob a cabeça do parafuso.' });
+    checks.push({ color: OK, tag: 'Ok', text: 'sem balanços: imprime com a guia na mesa.' });
+    checks.push({ color: OK, tag: 'Ok', text: 'cabe na mesa (perfil genérico 220 × 220 mm).' });
+    const nErr = checks.filter((c) => c.color === ERR).length, nWarn = checks.filter((c) => c.color === WARN).length;
+    const summary = nErr ? (nErr + (nErr > 1 ? ' erros' : ' erro')) : nWarn ? (nWarn + (nWarn > 1 ? ' avisos' : ' aviso')) : 'Pronta para imprimir';
+    const summaryColor = nErr ? ERR : nWarn ? WARN : OK;
+
+    const sliders = [
+      { id: 'w', key: 'W', label: 'Largura', min: 16, max: 40, value: W },
+      { id: 'd', key: 'D', label: 'Profundidade', min: 10, max: 24, value: D },
+      { id: 'h', key: 'H', label: 'Altura do corpo', min: 6, max: 16, value: H }
+    ].map((s) => ({ ...s, text: s.value + ' mm', set: (e) => set({ [s.key]: Number(e.target.value) }) }));
+
+    const seg = (list, cur, key) => list.map((x) => ({ label: x.label, on: x.id === cur, off: x.id !== cur, pick: () => set({ [key]: x.id }) }));
+    const sendNow = () => {
+      const q = (prompt.trim() || 'aumente a parede para 3 mm').replace(/"/g, '\\"');
+      set({ cmd: prov + ' -p "' + q + '" --output-format json --json-schema schemas/peca.json' });
+    };
+
+    return {
+      shapes, hidden, grid, axes,
+      viewLabel: 'Garra em vista ' + V.label.toLowerCase(),
+      views: seg(Object.keys(VIEWS).map((k) => ({ id: k, label: VIEWS[k].label })), view, 'view'),
+      screws: seg(['M3', 'M4', 'M5'].map((k) => ({ id: k, label: k })), screw, 'screw'),
+      providers: seg([{ id: 'claude', label: 'Claude' }, { id: 'agy', label: 'agy' }], prov, 'prov'),
+      sliders, mat, checks, summary, summaryColor,
+      setMat: (e) => set({ mat: e.target.value }),
+      guideNote: 'Guia de ' + br(gW, 1) + ' mm para o rasgo de 6 mm (folga de ' + br(m.folga, 2) + ' mm por lado no ' + mat + ').',
+      dims: W + ' × ' + D + ' × ' + top + ' mm',
+      volume: br(vol / 1000, 2) + ' cm³ · ' + br((vol / 1000) * m.rho, 1) + ' g maciça',
+      prompt, cmd, hasCmd: cmd.length > 0,
+      setPrompt: (e) => set({ prompt: e.target.value }),
+      promptKey: (e) => { if (e.key === 'Enter') sendNow(); },
+      send: sendNow,
+      clearCmd: () => set({ cmd: '' }),
+      exportOpen,
+      toggleExport: () => set({ exportOpen: !exportOpen }),
+      formats: [
+        { ext: 'STEP', desc: 'CAD editável: SolidWorks, Fusion, FreeCAD' },
+        { ext: '3MF', desc: 'Fatiador, com unidades e várias peças' },
+        { ext: 'STL', desc: 'Qualquer impressora' },
+        { ext: 'PDF', desc: 'Prancha com cotas' }
+      ].map((f) => ({ ...f, pick: () => set({ exportOpen: false }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>
