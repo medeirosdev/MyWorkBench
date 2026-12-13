@@ -43,6 +43,16 @@
       <div class="medidas" aria-live="polite"><span id="dims"></span><span id="volume"></span></div>
       <nav class="ferramentas" id="ferramentas" aria-label="Ferramentas"></nav>
       <div class="dica" id="dica" hidden></div>
+      <div class="barra-esboco" id="barra-esboco" hidden>
+        <div class="segmentado pequeno" role="group" aria-label="Ferramenta de esboço" id="esb-ferr"></div>
+        <label class="esb-grade">Grade
+          <select id="esb-passo" aria-label="Passo da grade">
+            <option value="0.1">0,1</option><option value="0.5">0,5</option><option value="1" selected>1</option>
+            <option value="5">5</option><option value="10">10</option>
+          </select> mm</label>
+        <span class="esb-medida" id="esb-medida" aria-live="polite"></span>
+        <button type="button" class="botao primario pequeno" id="esb-concluir">Concluir</button>
+      </div>
       <div class="vazio" id="vazio" hidden>
         <p class="vazio-titulo">Comece uma peça</p>
         <p>Escolha um sólido à esquerda e clique na mesa, ou descreva a peça para a IA aqui embaixo.</p>

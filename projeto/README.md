@@ -32,12 +32,13 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 | Ação | Como |
 |---|---|
+| Esboço | clique na mesa ou numa face; desenhe com **L**inha, **R**etângulo, **C**írculo (**S** seleciona). A grade e os pontos atraem o cursor; perfil dentro de perfil vira furo. **Enter** conclui. Depois, extrude (para fora, para dentro, simétrico, ou 0 = atravessar) ou revolva. As medidas exatas ficam no painel |
 | Caixa, cilindro, cone, esfera | escolha a ferramenta e clique na mesa ou numa face (o sólido nasce apoiado nela) |
 | Furo, rasgo, texto | escolha a ferramenta e clique na face de entrada |
 | Filete, chanfro | clique nas arestas; **Enter** conclui. Também dá para usar "Todas" ou "Verticais" |
 | Casca | clique nas faces que ficam abertas |
 | Espelhar, padrão, mover | entram no fim do histórico; ajuste no editor |
-| Editar um passo | clique nele no histórico. O olho desliga o passo; **Delete** apaga |
+| Editar um passo | clique nele no histórico. O olho desliga o passo; **Delete** apaga; **Ctrl D** duplica; arraste para mudar a ordem |
 | Desfazer / refazer | **Ctrl Z** / **Ctrl Shift Z** |
 | Biblioteca, modelos, novo | **Ctrl K** |
 | Exportar | STEP, 3MF ou STL |

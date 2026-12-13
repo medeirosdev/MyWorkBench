@@ -22,6 +22,10 @@ const P = {
   refazer: 'M15 14l5-5-5-5 M20 9H9.5a5.5 5.5 0 000 11H13',
   seta: 'M3 4.5L6 7.5 9 4.5',
   mais: 'M12 5v14 M5 12h14',
+  esboco: 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4 M4 20l16 0',
+  linha: 'M5 19L19 5 M3.5 17.5h3v3h-3z M17.5 3.5h3v3h-3z',
+  retangulo: 'M4 6h16v12H4z',
+  circulo: 'M12 4a8 8 0 100 16 8 8 0 000-16z M12 11.2v1.6',
 };
 
 export function icone(nome, tam = 18) {

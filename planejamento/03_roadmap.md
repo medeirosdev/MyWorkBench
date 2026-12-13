@@ -73,8 +73,9 @@ Cada fase termina com algo que funciona e que eu uso de verdade.
 - [x] Seleção na vista: ponto na mesa ou na face, face e aresta com destaque; desfazer/refazer; autosave em `modelos/`.
 - [x] Orientação de impressão automática (6 opções, menor área de balanço).
 - [x] IA sobre o histórico (`/api/ia/modelo`), com recálculo e correção.
-- [ ] Esboço 2D + extrusão/revolução (perfis livres).
-- [ ] Reordenar passos arrastando no histórico; duplicar passo.
+- [x] Esboço 2D (linha, retângulo, círculo, cantos arredondados, furos por aninhamento) + extrusão/revolução.
+- [x] Reordenar passos arrastando no histórico; duplicar passo (Ctrl D).
+- [ ] Esboço: arcos no meio da linha, cotas e restrições (paralelo, igual, tangente).
 - [ ] Medir na vista (distância entre pontos/faces).
 - [ ] Exportar o histórico como FreeCAD paramétrico (.FCStd).
 

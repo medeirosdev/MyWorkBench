@@ -30,8 +30,11 @@ export class Vista {
     this.canvas = canvas;
     this.gizmo = gizmo;
     this.vista = 'iso';
-    this.modo = null;               // null | 'ponto' | 'face' | 'arestas' | 'faces'
+    this.modo = null;               // null | 'ponto' | 'face' | 'arestas' | 'faces' | 'esboco'
     this.aoEscolher = () => {};
+    this.aoMoverEsboco = () => {};
+    this.aoClicarEsboco = () => {};
+    this.esb = null;                // estado do modo esboço
     this.escolhidas = [];           // pontos (arestas ou faces) já escolhidos, para destacar
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -136,6 +139,7 @@ export class Vista {
   }
 
   definirModo(modo, escolhidas = []) {
+    if (this.esb) this.encerrarEsboco();
     this.modo = modo;
     this.escolhidas = escolhidas;
     this.canvas.style.cursor = modo ? 'crosshair' : '';
@@ -171,6 +175,15 @@ export class Vista {
 
   _mover(e) {
     if (!this.modo) return;
+    if (this.modo === 'esboco') {
+      const uv = this._uvDoEvento(e);
+      if (!uv) return;
+      const p = this._encaixarEsboco(uv[0], uv[1]);
+      this.esb.ultimo = p;
+      this._cursorEsboco(p);
+      this.aoMoverEsboco(p);
+      return;
+    }
     const a = this._alvo(e);
     this._limparHover();
     if (!a) return;
@@ -190,6 +203,11 @@ export class Vista {
 
   _clicar(e) {
     if (!this.modo) return;
+    if (this.modo === 'esboco') {
+      const uv = this._uvDoEvento(e);
+      if (uv) this.aoClicarEsboco(this._encaixarEsboco(uv[0], uv[1]));
+      return;
+    }
     const a = this._alvo(e);
     if (!a) return;
     if (this.modo === 'face' && a.tipo !== 'face') return;
@@ -257,8 +275,182 @@ export class Vista {
     }
   }
 
+  // ---------- esboço 2D: desenho no plano local (u, v) de uma operação
+  iniciarEsboco({ origem, rot }, { passo = 1 } = {}) {
+    const voltar = this.esb?.voltar || { p: this.camera.position.clone(), a: this.controles.target.clone() };
+    if (this.esb) this.encerrarEsboco(false);
+    this._limparHover();
+    const D = Math.PI / 180;
+    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rot[0] * D, rot[1] * D, rot[2] * D, 'XYZ'));
+    const ex = new THREE.Vector3(), ey = new THREE.Vector3(), n = new THREE.Vector3();
+    m.extractBasis(ex, ey, n);
+    m.setPosition(...origem);
+    const o = new THREE.Vector3(...origem);
+    const grupo = new THREE.Group();
+    grupo.matrixAutoUpdate = false;
+    grupo.matrix.makeTranslation(n.x * 0.03, n.y * 0.03, n.z * 0.03).multiply(m);  // um fio acima da face
+    this.cena.add(grupo);
+    this.esb = { m, inv: m.clone().invert(), n, ey, o, grupo, passo, pontos: [], ancora: null, ultimo: null,
+      plano: new THREE.Plane().setFromNormalAndCoplanarPoint(n, o), formas: null, cursor: null, grade: null,
+      voltar };
+    this._gradeEsboco();
+    this.modo = 'esboco';
+    this.canvas.style.cursor = 'crosshair';
+    this.controles.enableRotate = false;
+    this.camera.up.copy(ey);
+    this._olharEsboco();
+  }
+
+  _olharEsboco() {
+    const e = this.esb;
+    let raio = 40;
+    if (this.caixa) { const t = new THREE.Vector3(); this.caixa.getSize(t); raio = Math.max(raio, t.length() / 2); }
+    const fov = THREE.MathUtils.degToRad(this.camera.fov);
+    const dist = (raio / Math.sin(fov / 2)) * 1.3 / Math.min(1, this.camera.aspect);
+    this._anim = { t0: performance.now(), p0: this.camera.position.clone(), a0: this.controles.target.clone(),
+      p1: e.o.clone().addScaledVector(e.n, dist), a1: e.o.clone() };
+  }
+
+  encerrarEsboco(animar = true) {
+    const e = this.esb;
+    if (!e) return;
+    e.grupo.traverse((o) => { o.geometry?.dispose(); });
+    this.cena.remove(e.grupo);
+    this.esb = null;
+    this.modo = null;
+    this.canvas.style.cursor = '';
+    this.controles.enableRotate = true;
+    this.camera.up.set(0, 0, 1);
+    if (animar) this._anim = { t0: performance.now(), p0: this.camera.position.clone(), a0: this.controles.target.clone(), p1: e.voltar.p, a1: e.voltar.a };
+  }
+
+  definirPassoEsboco(passo) {
+    if (!this.esb) return;
+    this.esb.passo = passo;
+    this._gradeEsboco();
+  }
+
+  _mmPorPx() {
+    const dist = this.camera.position.distanceTo(this.controles.target);
+    return (2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / (this.canvas.clientHeight || 1);
+  }
+
+  _uvDoEvento(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raio.setFromCamera(ndc, this.camera);
+    const p = new THREE.Vector3();
+    if (!this.raio.ray.intersectPlane(this.esb.plano, p)) return null;
+    p.applyMatrix4(this.esb.inv);
+    return [p.x, p.y];
+  }
+
+  _encaixarEsboco(u, v) {
+    const e = this.esb, k = this._mmPorPx();
+    const arred = (x) => Math.round(x * 1e4) / 1e4;
+    let melhor = null, dmin = 9 * k;
+    for (const q of e.pontos) {
+      const d = Math.hypot(q[0] - u, q[1] - v);
+      if (d < dmin) { dmin = d; melhor = q; }
+    }
+    if (melhor) return { u: melhor[0], v: melhor[1], encaixe: 'ponto' };
+    const s = e.passo;
+    let gu = Math.round(u / s) * s, gv = Math.round(v / s) * s, encaixe = 'grade';
+    if (e.ancora) {
+      if (Math.abs(v - e.ancora[1]) < 7 * k) { gv = e.ancora[1]; encaixe = 'horizontal'; }
+      else if (Math.abs(u - e.ancora[0]) < 7 * k) { gu = e.ancora[0]; encaixe = 'vertical'; }
+    }
+    return { u: arred(gu), v: arred(gv), encaixe };
+  }
+
+  _linhas2d(arr, cor, opacidade = 1, fechado = false, sobre = true) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(arr.flatMap(([u, v]) => [u, v, 0]), 3));
+    // transparentes vão para a última passada: o desenho fica por cima da grade
+    const mat = new THREE.LineBasicMaterial({ color: cor, transparent: true, opacity: opacidade, depthTest: !sobre, depthWrite: false });
+    const l = fechado ? new THREE.LineLoop(geo, mat) : new THREE.Line(geo, mat);
+    l.renderOrder = sobre ? 8 : 1;
+    return l;
+  }
+
+  _gradeEsboco() {
+    const e = this.esb;
+    if (e.grade) { e.grade.traverse((o) => o.geometry?.dispose()); e.grupo.remove(e.grade); }
+    let R = 120;
+    if (this.caixa) { const t = new THREE.Vector3(); this.caixa.getSize(t); R = Math.max(R, Math.ceil(t.length() / 10) * 10 + 40); }
+    const fino = e.passo >= 5 ? e.passo * 2 : 5, forte = fino * 5;
+    const f = [], g = [];
+    for (let x = -R; x <= R + 1e-6; x += fino) {
+      const alvo = Math.abs(x % forte) < 1e-6 ? g : f;
+      alvo.push(x, -R, 0, x, R, 0, -R, x, 0, R, x, 0);
+    }
+    const seg = (arr, cor) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: cor, depthWrite: false }));
+    };
+    e.grade = new THREE.Group();
+    e.grade.add(seg(f, 0x1f2227), seg(g, 0x2c3036));
+    e.grade.add(this._linhas2d([[-R, 0], [R, 0]], 0xf2706b, 0.55, false, false));   // eixo U
+    e.grade.add(this._linhas2d([[0, -R], [0, R]], 0x5fd08f, 0.55, false, false));   // eixo V
+    e.grupo.add(e.grade);
+  }
+
+  _cursorEsboco(p) {
+    const e = this.esb;
+    if (e.cursor) { e.cursor.geometry.dispose(); e.grupo.remove(e.cursor); }
+    const s = 6 * this._mmPorPx();
+    const c = p.encaixe === 'ponto' ? 0xffffff : BRASA;
+    const arr = p.encaixe === 'ponto'
+      ? [[p.u - s, p.v - s], [p.u + s, p.v - s], [p.u + s, p.v + s], [p.u - s, p.v + s], [p.u - s, p.v - s]]
+      : [[p.u - s, p.v], [p.u + s, p.v], [p.u, p.v], [p.u, p.v - s], [p.u, p.v + s]];
+    e.cursor = this._linhas2d(arr, c);
+    e.grupo.add(e.cursor);
+  }
+
+  static contorno(pf) {
+    if (pf.tipo === 'circulo') {
+      const r = pf.diametro / 2;
+      return Array.from({ length: 72 }, (_, i) => [pf.u + r * Math.cos((i / 72) * 2 * Math.PI), pf.v + r * Math.sin((i / 72) * 2 * Math.PI)]);
+    }
+    if (pf.tipo === 'retangulo') {
+      const w = pf.largura / 2, h = pf.altura / 2, r = Math.min(pf.raio || 0, Math.min(w, h) * 0.999);
+      if (r <= 0) return [[pf.u - w, pf.v - h], [pf.u + w, pf.v - h], [pf.u + w, pf.v + h], [pf.u - w, pf.v + h]];
+      const pts = [];
+      for (const [cx, cy, a0] of [[w - r, -h + r, -90], [w - r, h - r, 0], [-w + r, h - r, 90], [-w + r, -h + r, 180]]) {
+        for (let i = 0; i <= 8; i++) {
+          const a = ((a0 + (i / 8) * 90) * Math.PI) / 180;
+          pts.push([pf.u + cx + r * Math.cos(a), pf.v + cy + r * Math.sin(a)]);
+        }
+      }
+      return pts;
+    }
+    return (pf.pontos || []).map(([u, v]) => [u, v]);
+  }
+
+  desenharEsboco(perfis, { sel = -1, provisorio = null } = {}) {
+    const e = this.esb;
+    if (!e) return;
+    if (e.formas) { e.formas.traverse((o) => o.geometry?.dispose()); e.grupo.remove(e.formas); }
+    e.formas = new THREE.Group();
+    const preenche = new THREE.MeshBasicMaterial({ color: BRASA, transparent: true, opacity: 0.1, depthTest: false, side: THREE.DoubleSide });
+    perfis.forEach((pf, i) => {
+      const pts = Vista.contorno(pf);
+      if (pts.length < 2) return;
+      if (pts.length >= 3) {
+        const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts.map(([u, v]) => new THREE.Vector2(u, v)))), preenche);
+        m.renderOrder = 7;
+        e.formas.add(m);
+      }
+      e.formas.add(this._linhas2d(pts, i === sel ? BRASA : 0xd9dde3, 1, true));
+    });
+    if (provisorio && provisorio.length >= 2) e.formas.add(this._linhas2d(provisorio, BRASA, 1, false));
+    e.grupo.add(e.formas);
+  }
+
   // ---------- câmera
   enquadrar(nome = this.vista, animar = true) {
+    if (this.esb) { this._olharEsboco(); return; }
     this.vista = nome;
     const caixa = this.caixa || new THREE.Box3(new THREE.Vector3(-30, -30, 0), new THREE.Vector3(30, 30, 20));
     const tam = new THREE.Vector3(), centro = new THREE.Vector3();

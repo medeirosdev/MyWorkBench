@@ -12,7 +12,8 @@ const DESFAZER_MAX = 150;
 
 const st = {
   est: null, mid: null, doc: null, sel: null, res: null,
-  escolha: null,          // {tipo:'novo', op} | {tipo:'arestas'|'faces', id}
+  escolha: null,          // {tipo:'novo', op} | {tipo:'arestas'|'faces'|'esboco', id}
+  esb: null,              // desenho em andamento no esboço: {id, ferr, pontos, sel, cursor, passo}
   desfazer: [], refazer: [], ultimaChave: null, ultimoTempo: 0,
   seq: 0, tGerar: null, tSalvar: null, editorAssinatura: '', provedor: 'claude', ocupadoIA: false,
 };
@@ -73,6 +74,12 @@ function depoisDeMudar({ reenquadrar = false } = {}) {
   $('#material').value = st.doc.material;
   $('#orientacao').value = st.doc.impressao;
   if (document.activeElement !== $('#nome-modelo')) $('#nome-modelo').value = st.doc.nome;
+  if (st.escolha?.tipo === 'esboco') {
+    const o = opPorId(st.escolha.id);
+    const f = JSON.stringify(frameDe(o));
+    if (f !== st.esb.frame) { st.esb.frame = f; vista.iniciarEsboco(frameDe(o), { passo: st.esb.passo }); }
+    desenharEsboco();
+  }
 }
 
 function voltar(de, para) {
@@ -81,7 +88,9 @@ function voltar(de, para) {
   st.doc = JSON.parse(de.pop());
   st.ultimaChave = null;
   st.editorAssinatura = '';
-  sairEscolha(false);
+  const esb = st.escolha?.tipo === 'esboco' ? st.escolha.id : null;
+  if (esb && opPorId(esb)) { st.esb.pontos = []; st.esb.sel = -1; }
+  else sairEscolha(false);
   depoisDeMudar();
 }
 
@@ -144,7 +153,7 @@ async function gerar(reenquadrar = false) {
     if (seq !== st.seq) return;
     vista.definirMalha(r.malha, { reenquadrar });
     if (esc && esc.tipo !== 'novo') {
-      vista.definirModo(esc.tipo, opPorId(esc.id)?.ref?.[esc.tipo] || []);
+      if (esc.tipo !== 'esboco') vista.definirModo(esc.tipo, opPorId(esc.id)?.ref?.[esc.tipo] || []);
       return;
     }
     st.res = r;
@@ -192,7 +201,7 @@ function mostrarChecagens(lista, vazio = false) {
 // ---------------------------------------------------------------- ferramentas
 function desenharFerramentas() {
   const nav = $('#ferramentas');
-  const grupos = ['Sólidos', 'Recursos', 'Modificar'];
+  const grupos = ['Esboço', 'Sólidos', 'Recursos', 'Modificar'];
   const nos = [];
   grupos.forEach((g, gi) => {
     if (gi) nos.push(el('hr'));
@@ -220,12 +229,13 @@ function usarFerramenta(t) {
     (st.escolha.tipo !== 'novo' && opPorId(st.escolha.id)?.tipo === t.id));
   sairEscolha(true);
   if (ativa) return;                                     // clicar de novo desliga
-  if (t.grupo === 'Sólidos' || t.precisa === 'face') {
+  if (t.grupo === 'Sólidos' || t.precisa === 'face' || t.precisa === 'plano') {
     st.escolha = { tipo: 'novo', op: t };
     vista.definirModo(t.precisa === 'face' ? 'face' : 'ponto');
     marcarFerramenta(t.id);
     mostrarDica(t.precisa === 'face' ? `<b>${t.nome}</b>: clique numa face · <kbd>Esc</kbd> cancela`
-      : `<b>${t.nome}</b>: clique na mesa ou numa face · <kbd>Esc</kbd> cancela`);
+      : t.precisa === 'plano' ? `<b>${t.nome}</b>: clique na mesa ou numa face para escolher o plano · <kbd>Esc</kbd> cancela`
+        : `<b>${t.nome}</b>: clique na mesa ou numa face · <kbd>Esc</kbd> cancela`);
     $('#vazio').hidden = true;
     return;
   }
@@ -252,6 +262,11 @@ function sairEscolha(regerar = true) {
   const tinha = st.escolha;
   st.escolha = null;
   vista?.definirModo(null);
+  if (tinha?.tipo === 'esboco') {
+    $('#barra-esboco').hidden = true;
+    document.querySelector('.vistas').hidden = false;
+    st.esb = null;
+  }
   marcarFerramenta(null);
   mostrarDica(null);
   if (tinha && tinha.tipo !== 'novo' && regerar) depoisDeMudar();
@@ -275,9 +290,15 @@ function aoEscolher(a) {
       id: novoId(), tipo: t.id, nome: '', ref: {}, ativo: true,
       params: { x: r1(a.ponto[0]), y: r1(a.ponto[1]), z: r1(a.ponto[2]), rx, ry, rz: 0 },
     };
+    if (t.precisa === 'plano') {
+      if (a.tipo === 'mesa') op.params = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };   // na mesa: u = X, v = Y
+      else op.params.rz = rzEmPe(rx, ry);
+      op.ref = { perfis: [] };
+    }
     sairEscolha(false);
     alterar((d) => d.operacoes.push(op));
     st.sel = op.id;
+    if (t.precisa === 'plano') { entrarEsboco(op.id); return; }
     depoisDeMudar();
     return;
   }
@@ -295,6 +316,256 @@ function aoEscolher(a) {
   vista.definirModo(chave, opPorId(esc.id).ref[chave]);
 }
 
+// ---------------------------------------------------------------- esboço 2D
+const NOMES_PERFIL = { retangulo: 'Retângulo', circulo: 'Círculo', poligono: 'Polígono' };
+const FERR_ESBOCO = [
+  { id: 'linha', nome: 'Linha', tecla: 'L' }, { id: 'retangulo', nome: 'Retângulo', tecla: 'R' },
+  { id: 'circulo', nome: 'Círculo', tecla: 'C' }, { id: 'selecionar', nome: 'Selecionar', tecla: 'S' },
+];
+const DICA_ESBOCO = {
+  linha: 'clique os cantos; clique no primeiro ponto ou Enter fecha',
+  retangulo: 'clique dois cantos opostos',
+  circulo: 'clique o centro e depois a borda',
+  selecionar: 'clique num perfil; Delete apaga',
+};
+
+function frameDe(o) {
+  const p = o?.params || {};
+  return { origem: [p.x || 0, p.y || 0, p.z || 0], rot: [p.rx || 0, p.ry || 0, p.rz || 0] };
+}
+
+// giro em torno da normal que deixa o eixo V do esboço apontando para cima numa face em pé
+function rzEmPe(rx, ry) {
+  const D = Math.PI / 180;
+  const az = -Math.sin(ry * D) * Math.cos(rx * D), bz = Math.sin(rx * D);
+  if (Math.abs(az) < 1e-6 && Math.abs(bz) < 1e-6) return 0;
+  return r1((Math.atan2(-az, bz) * 180) / Math.PI);
+}
+
+function entrarEsboco(id) {
+  const o = opPorId(id);
+  if (!o) return;
+  marcarFerramenta(null);
+  mostrarDica(null);
+  st.escolha = { tipo: 'esboco', id };
+  st.sel = id;
+  const passo = Number($('#esb-passo').value) || 1;
+  st.esb = { id, ferr: st.ultimaFerrEsboco || 'linha', pontos: [], sel: -1, cursor: null, passo, frame: JSON.stringify(frameDe(o)) };
+  vista.iniciarEsboco(frameDe(o), { passo });
+  marcarFerramenta('esboco');
+  $('#barra-esboco').hidden = false;
+  document.querySelector('.vistas').hidden = true;
+  $('#vazio').hidden = true;
+  atualizarBarraEsboco();
+  depoisDeMudar();
+}
+
+function atualizarBarraEsboco() {
+  document.querySelectorAll('#esb-ferr button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === st.esb?.ferr)));
+}
+
+function escolherFerrEsboco(f) {
+  if (!st.esb) return;
+  st.esb.ferr = f;
+  st.ultimaFerrEsboco = f;
+  st.esb.pontos = [];
+  if (f !== 'selecionar') st.esb.sel = -1;
+  atualizarBarraEsboco();
+  desenharEsboco();
+  desenharEditor();
+}
+
+const perfisDe = (id) => opPorId(id)?.ref?.perfis || [];
+
+function desenharEsboco() {
+  const E = st.esb;
+  if (!E || !vista.esb) return;
+  const perfis = perfisDe(E.id);
+  const pts = [[0, 0]];
+  for (const pf of perfis) {
+    if (pf.tipo === 'poligono') pts.push(...(pf.pontos || []));
+    else {
+      pts.push([pf.u, pf.v]);
+      if (pf.tipo === 'retangulo') pts.push(...Vista.contorno({ ...pf, raio: 0 }));
+    }
+  }
+  pts.push(...E.pontos);
+  vista.esb.pontos = pts;
+  vista.esb.ancora = E.pontos.at(-1) || null;
+  let prov = null;
+  const c = E.cursor;
+  if (E.pontos.length) {
+    const a = E.pontos[0];
+    if (!c || E.ferr === 'linha') prov = c ? [...E.pontos, [c.u, c.v]] : E.pontos;
+    else if (E.ferr === 'retangulo') prov = [a, [c.u, a[1]], [c.u, c.v], [a[0], c.v], a];
+    else if (E.ferr === 'circulo') {
+      prov = Vista.contorno({ tipo: 'circulo', u: a[0], v: a[1], diametro: 2 * Math.hypot(c.u - a[0], c.v - a[1]) });
+      prov.push(prov[0]);
+    }
+  }
+  vista.desenharEsboco(perfis, { sel: E.sel, provisorio: prov });
+  $('#esb-medida').textContent = medidaEsboco(c);
+}
+
+function medidaEsboco(p) {
+  const E = st.esb;
+  if (!p) return DICA_ESBOCO[E.ferr];
+  const f = (x) => fmt.format(Math.round(x * 100) / 100);
+  if (E.pontos.length) {
+    const a = E.pontos.at(-1), b = E.pontos[0];
+    if (E.ferr === 'linha') {
+      const du = p.u - a[0], dv = p.v - a[1];
+      return `${f(Math.hypot(du, dv))} mm · ${f((Math.atan2(dv, du) * 180) / Math.PI)}°`;
+    }
+    if (E.ferr === 'retangulo') return `${f(Math.abs(p.u - b[0]))} × ${f(Math.abs(p.v - b[1]))} mm`;
+    if (E.ferr === 'circulo') return `⌀ ${f(2 * Math.hypot(p.u - b[0], p.v - b[1]))} mm`;
+  }
+  return `u ${f(p.u)} · v ${f(p.v)}`;
+}
+
+function aoMoverEsboco(p) {
+  if (!st.esb) return;
+  st.esb.cursor = p;
+  desenharEsboco();
+}
+
+const mesmoPonto = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+const r4 = (x) => Math.round(x * 1e4) / 1e4;
+
+function aoClicarEsboco(p) {
+  const E = st.esb;
+  if (!E) return;
+  const uv = [p.u, p.v];
+  if (E.ferr === 'linha') {
+    if (E.pontos.length >= 3 && mesmoPonto(uv, E.pontos[0])) { fecharPoligono(); return; }
+    if (E.pontos.length && mesmoPonto(uv, E.pontos.at(-1))) return;
+    E.pontos.push(uv);
+  } else if (E.ferr === 'retangulo' || E.ferr === 'circulo') {
+    if (!E.pontos.length) { E.pontos = [uv]; desenharEsboco(); return; }
+    const a = E.pontos[0];
+    E.pontos = [];
+    if (E.ferr === 'retangulo') {
+      const w = Math.abs(uv[0] - a[0]), h = Math.abs(uv[1] - a[1]);
+      if (w > 1e-6 && h > 1e-6) {
+        adicionarPerfil({ tipo: 'retangulo', u: r4((a[0] + uv[0]) / 2), v: r4((a[1] + uv[1]) / 2), largura: r4(w), altura: r4(h), raio: 0 });
+        return;
+      }
+    } else {
+      const r = Math.hypot(uv[0] - a[0], uv[1] - a[1]);
+      if (r > 1e-6) { adicionarPerfil({ tipo: 'circulo', u: a[0], v: a[1], diametro: r4(2 * r) }); return; }
+    }
+  } else {
+    E.sel = acharPerfil(uv);
+    desenharEditor();
+  }
+  desenharEsboco();
+}
+
+function fecharPoligono() {
+  const E = st.esb;
+  if (E.pontos.length < 3) return;
+  const pontos = E.pontos.map(([u, v]) => [u, v]);
+  E.pontos = [];
+  adicionarPerfil({ tipo: 'poligono', pontos, raio: 0 });
+}
+
+function adicionarPerfil(pf) {
+  const id = st.esb.id;
+  alterar((d) => {
+    const o = d.operacoes.find((x) => x.id === id);
+    o.ref ||= {};
+    (o.ref.perfis ||= []).push(pf);
+  });
+}
+
+function apagarPerfil(i) {
+  const id = st.esb?.id ?? st.sel;
+  alterar((d) => { d.operacoes.find((x) => x.id === id).ref.perfis.splice(i, 1); });
+  if (st.esb) st.esb.sel = -1;
+}
+
+function acharPerfil([u, v]) {
+  let melhor = -1, menor = Infinity;
+  perfisDe(st.esb.id).forEach((pf, i) => {
+    const pts = Vista.contorno(pf);
+    let dentro = false, area = 0;
+    for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
+      const [ua, va] = pts[a], [ub, vb] = pts[b];
+      if ((va > v) !== (vb > v) && u < ((ub - ua) * (v - va)) / (vb - va) + ua) dentro = !dentro;
+      area += ub * va - ua * vb;
+    }
+    if (dentro && Math.abs(area) < menor) { menor = Math.abs(area); melhor = i; }
+  });
+  return melhor;
+}
+
+function secaoPerfis(o) {
+  const perfis = o.ref?.perfis || [];
+  const ativo = st.escolha?.tipo === 'esboco' && st.escolha.id === o.id;
+  const n = perfis.length;
+  const cab = el('div', { class: 'linha' },
+    el('span', { class: 'rotulo' }, n ? `${n} ${n === 1 ? 'perfil' : 'perfis'}` : 'Nenhum perfil'),
+    el('button', { type: 'button', class: 'escolher', 'aria-pressed': String(ativo),
+      onclick: () => (ativo ? sairEscolha() : entrarEsboco(o.id)) }, ativo ? 'Concluir' : 'Desenhar na vista'));
+  const corpo = n ? el('div', { class: 'perfis' }, perfis.map((pf, i) => cartaoPerfil(o.id, pf, i)))
+    : el('p', { class: 'vazio-perfis' }, 'Desenhe com linha, retângulo ou círculo. As medidas aparecem aqui para o ajuste fino.');
+  return el('section', { class: 'grupo' }, cab, corpo);
+}
+
+function cartaoPerfil(id, pf, i) {
+  const fmtN = (x) => String(Math.round(Number(x || 0) * 1000) / 1000);
+  const mudar = (f) => alterar((d) => f(d.operacoes.find((x) => x.id === id).ref.perfis[i]), `${id}:perfil${i}`);
+  const campo = (rot, valor, definir, min) => {
+    const inp = el('input', { type: 'number', step: 'any', value: fmtN(valor), 'aria-label': `${rot}, perfil ${i + 1}` });
+    inp.addEventListener('change', () => {
+      const x = Number(String(inp.value).replace(',', '.'));
+      if (!Number.isFinite(x) || (min !== undefined && x < min)) { inp.value = fmtN(valor); return; }
+      mudar((p) => definir(p, x));
+    });
+    return el('label', { class: 'campo' }, el('span', {}, rot), inp);
+  };
+  const campos = [];
+  if (pf.tipo !== 'poligono') {
+    campos.push(campo('U', pf.u, (p, x) => { p.u = x; }), campo('V', pf.v, (p, x) => { p.v = x; }));
+  }
+  if (pf.tipo === 'retangulo') {
+    campos.push(campo('Larg.', pf.largura, (p, x) => { p.largura = x; }, 0.001), campo('Alt.', pf.altura, (p, x) => { p.altura = x; }, 0.001));
+  }
+  if (pf.tipo === 'circulo') campos.push(campo('⌀', pf.diametro, (p, x) => { p.diametro = x; }, 0.001));
+  if (pf.tipo !== 'circulo') campos.push(campo('Raio', pf.raio || 0, (p, x) => { p.raio = x; }, 0));
+  const selecionado = st.esb?.id === id && st.esb.sel === i;
+  const filhos = [
+    el('div', { class: 'perfil-cab' },
+      el('span', { html: icone(pf.tipo === 'poligono' ? 'linha' : pf.tipo, 16), style: 'display:flex;flex:none' }),
+      el('span', {}, `${NOMES_PERFIL[pf.tipo] || pf.tipo} ${i + 1}`),
+      el('button', { type: 'button', class: 'op-acao', html: icone('lixo', 15), 'aria-label': `Apagar perfil ${i + 1}`,
+        title: 'Apagar perfil', onclick: () => apagarPerfil(i) })),
+    el('div', { class: 'campos' }, campos),
+  ];
+  if (pf.tipo === 'poligono') {
+    const pts = pf.pontos || [];
+    filhos.push(el('details', {}, el('summary', {}, `${pts.length} pontos`),
+      el('div', { class: 'campos' }, pts.flatMap((q, k) => [
+        campo(`u${k + 1}`, q[0], (p, x) => { p.pontos[k][0] = x; }),
+        campo(`v${k + 1}`, q[1], (p, x) => { p.pontos[k][1] = x; })]))));
+  }
+  return el('div', { class: 'perfil', 'aria-current': String(selecionado),
+    onclick: (ev) => { if (st.esb?.id === id && !ev.target.closest('input,button,summary')) { st.esb.sel = i; desenharEsboco(); desenharEditor(); } } }, filhos);
+}
+
+function montarBarraEsboco() {
+  $('#esb-ferr').replaceChildren(...FERR_ESBOCO.map((f) => el('button', {
+    type: 'button', 'data-f': f.id, title: `${f.nome} (${f.tecla})`, onclick: () => escolherFerrEsboco(f.id),
+    html: `${icone(f.id, 15)}<span>${f.nome}</span>`,
+  })));
+  $('#esb-passo').addEventListener('change', (e) => {
+    if (!st.esb) return;
+    st.esb.passo = Number(e.target.value);
+    vista.definirPassoEsboco(st.esb.passo);
+  });
+  $('#esb-concluir').addEventListener('click', () => sairEscolha());
+}
+
 // ---------------------------------------------------------------- histórico
 function desenharHistorico() {
   const ol = $('#historico');
@@ -306,6 +577,22 @@ function desenharHistorico() {
   const erros = st.res?.erros || {};
   ol.replaceChildren(...ops.map((o) => el('li', {
     class: `op${o.ativo === false ? ' inativa' : ''}`, 'aria-current': String(o.id === st.sel),
+    draggable: 'true', 'data-id': o.id, title: 'Arraste para mudar a ordem',
+    ondragstart: (ev) => { st.arrastando = o.id; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', o.id); ev.currentTarget.classList.add('arrastando'); },
+    ondragend: () => { st.arrastando = null; ol.querySelectorAll('.op').forEach((li) => li.classList.remove('arrastando', 'antes', 'depois')); },
+    ondragover: (ev) => {
+      if (!st.arrastando || st.arrastando === o.id) return;
+      ev.preventDefault();
+      const r = ev.currentTarget.getBoundingClientRect(), depois = ev.clientY > r.top + r.height / 2;
+      ev.currentTarget.classList.toggle('depois', depois);
+      ev.currentTarget.classList.toggle('antes', !depois);
+    },
+    ondragleave: (ev) => ev.currentTarget.classList.remove('antes', 'depois'),
+    ondrop: (ev) => {
+      ev.preventDefault();
+      const depois = ev.currentTarget.classList.contains('depois');
+      if (st.arrastando && st.arrastando !== o.id) moverOp(st.arrastando, o.id, depois);
+    },
   },
   el('button', { type: 'button', class: 'op-abrir', onclick: () => { sairEscolha(false); st.sel = o.id; depoisDeMudar(); } },
     el('span', { html: icone(tipoOp(o.tipo)?.icone || 'caixa', 16), style: 'display:flex;flex:none' }),
@@ -322,6 +609,25 @@ function desenharHistorico() {
   }))));
 }
 
+function moverOp(id, alvo, depois) {
+  if (st.escolha) sairEscolha(false);
+  alterar((d) => {
+    const [op] = d.operacoes.splice(d.operacoes.findIndex((o) => o.id === id), 1);
+    const j = d.operacoes.findIndex((o) => o.id === alvo) + (depois ? 1 : 0);
+    d.operacoes.splice(j, 0, op);
+  });
+}
+
+function duplicarOp(id) {
+  const o = opPorId(id);
+  if (!o) return;
+  if (st.escolha) sairEscolha(false);
+  const copia = { ...JSON.parse(JSON.stringify(o)), id: novoId(), nome: `${nomeOp(o)} (cópia)` };
+  alterar((d) => { d.operacoes.splice(d.operacoes.findIndex((x) => x.id === id) + 1, 0, copia); });
+  st.sel = copia.id;
+  depoisDeMudar();
+}
+
 function apagarOp(id) {
   if (st.escolha && st.escolha.id === id) sairEscolha(false);
   alterar((d) => { d.operacoes = d.operacoes.filter((o) => o.id !== id); });
@@ -334,7 +640,7 @@ function desenharEditor(forcar = false) {
   if (!o) { ed.replaceChildren(); st.editorAssinatura = ''; return; }
   const sch = st.res?.esquemas?.[o.id] || tipoOp(o.tipo)?.params || [];
   const erro = st.res?.erros?.[o.id] || '';
-  const assinatura = JSON.stringify([o.id, sch.map((p) => [p.id, p.opcoes]), erro, o.ref, o.params.selecao, st.escolha?.id]);
+  const assinatura = JSON.stringify([o.id, sch.map((p) => [p.id, p.opcoes]), erro, o.ref, o.params.selecao, st.escolha?.id, st.esb?.sel]);
   if (!forcar && assinatura === st.editorAssinatura) return;
   st.editorAssinatura = assinatura;
   const t = tipoOp(o.tipo);
@@ -357,6 +663,8 @@ function desenharEditor(forcar = false) {
           onclick: () => (ativo ? sairEscolha() : entrarEscolha(o.id, t.precisa)) }, ativo ? 'Concluir' : 'Escolher na vista'))));
     }
   }
+
+  if (t?.precisa === 'plano') nos.push(secaoPerfis(o));
 
   const grupos = new Map();
   for (const p of sch) {
@@ -604,8 +912,25 @@ function teclado(ev) {
   const k = ev.key.toLowerCase();
   if (ctrl && k === 'k') { ev.preventDefault(); $('#paleta').hidden ? abrirPaleta() : fecharPaleta(); return; }
   if (!$('#paleta').hidden) return;
+  if (st.escolha?.tipo === 'esboco' && st.esb && !ctrl && !emCampo(ev)) {
+    const E = st.esb;
+    if (ev.key === 'Escape') { ev.preventDefault(); if (E.pontos.length) { E.pontos = []; desenharEsboco(); } else sairEscolha(); return; }
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      if (E.ferr === 'linha' && E.pontos.length >= 3) fecharPoligono(); else if (!E.pontos.length) sairEscolha();
+      return;
+    }
+    if (ev.key === 'Backspace' || ev.key === 'Delete') {
+      ev.preventDefault();
+      if (E.pontos.length) { E.pontos.pop(); desenharEsboco(); } else if (E.sel >= 0) apagarPerfil(E.sel);
+      return;
+    }
+    const atalho = { l: 'linha', r: 'retangulo', c: 'circulo', s: 'selecionar' }[k];
+    if (atalho) { ev.preventDefault(); escolherFerrEsboco(atalho); return; }
+  }
   if (ctrl && k === 'z' && !emCampo(ev)) { ev.preventDefault(); ev.shiftKey ? voltar(st.refazer, st.desfazer) : voltar(st.desfazer, st.refazer); return; }
   if (ctrl && k === 'y' && !emCampo(ev)) { ev.preventDefault(); voltar(st.refazer, st.desfazer); return; }
+  if (ctrl && k === 'd' && st.sel && !emCampo(ev)) { ev.preventDefault(); duplicarOp(st.sel); return; }
   if (ev.key === 'Escape') {
     if (st.escolha) { ev.preventDefault(); sairEscolha(); }
     return;
@@ -619,6 +944,8 @@ async function iniciar() {
   await atualizarEstado();
   vista = new Vista($('#tela3d'), $('#gizmo'), st.est.impressora.mesa);
   vista.aoEscolher = aoEscolher;
+  vista.aoMoverEsboco = aoMoverEsboco;
+  vista.aoClicarEsboco = aoClicarEsboco;
   window.forja = { st, vista };          // para depurar no console
   $('#desfazer').innerHTML = icone('desfazer');
   $('#refazer').innerHTML = icone('refazer');
@@ -641,6 +968,7 @@ async function iniciar() {
   montarProvedores();
   montarExportar();
   montarPaleta();
+  montarBarraEsboco();
 
   const pedido = new URLSearchParams(location.hash.slice(1)).get('modelo') || localStorage.getItem('forja:modelo');
   const ids = st.est.modelos.map((m) => m.id);

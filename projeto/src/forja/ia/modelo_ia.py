@@ -59,7 +59,12 @@ def _catalogo_texto() -> str:
                 faixa = p.tipo
             ps.append(f"{p.id} ({faixa}; padrão {p.padrao!r})")
         extra = {"arestas": ' ref: {"arestas": [[x,y,z], ...]} = pontos sobre as arestas (só com selecao "Escolhidas")',
-                 "faces": ' ref: {"faces": [[x,y,z], ...]} = pontos sobre as faces que ficam abertas'}.get(t.precisa or "", "")
+                 "faces": ' ref: {"faces": [[x,y,z], ...]} = pontos sobre as faces que ficam abertas',
+                 "plano": (' ref: {"perfis": [...]} com perfis 2D fechados em (u, v) no plano do esboço, origem em (x, y, z),'
+                           ' u = X local, v = Y local (sem giro, u = X e v = Y do mundo): {"tipo": "retangulo", "u", "v",'
+                           ' "largura", "altura", "raio"} (centrado em u, v), {"tipo": "circulo", "u", "v", "diametro"},'
+                           ' {"tipo": "poligono", "pontos": [[u, v], ...], "raio"}. Perfil dentro de perfil vira furo.'
+                           ' Use para formas que as primitivas não fazem (perfis em L, U, T, chapas recortadas, peças torneadas)')}.get(t.precisa or "", "")
         linhas.append(f"- {t.id}: {t.descricao} Params: {', '.join(ps)}.{extra}")
     return "\n".join(linhas)
 
@@ -78,6 +83,9 @@ Regras:
 - furo, rasgo e texto gravado entram para -Z local a partir de (x, y, z): ponha (x, y, z) na superfície;
 - modo "Remover" subtrai, "Adicionar" une, "Interseção" intersecta;
 - padrão repete uma operação anterior (params.alvo = id dela);
+- esboço: desenhe o perfil 2D e extrude (distancia, sentido) ou revolva (operacao "Revolver", eixo "U" ou "V" passando pela origem do esboço, angulo 1..360);
+  um esboço na mesa (x = y = z = 0, sem giro) usa u = X e v = Y; para um perfil vertical (ex.: perfil em L visto de
+  lado), gire o plano: rx = 90 põe o esboço no plano XZ (u = X, v = Z) e extruda ao longo de -Y;
 - mantenha os ids e a ordem das operações que não mudam; ids novos: "op" + número;
 - dê nomes curtos em português no campo nome (ex.: "Base", "Furos M4", "Arredondar cantos");
 - pense na impressão: paredes >= 1,6 mm, evite balanços > 45°, use filete/chanfro onde ajuda;

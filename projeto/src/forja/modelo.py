@@ -19,6 +19,13 @@ da ferramenta (Rot(rx, ry, rz)). Ao clicar numa face, a interface preenche esses
 valores a partir do ponto e da normal (ver `angulos_da_normal`). Ferramentas de corte
 (furo, rasgo, texto gravado) avançam para -Z local, ou seja, para dentro da face.
 
+Esboço: `ref.perfis` é uma lista de perfis 2D fechados no plano do esboço (u, v em mm,
+origem no ponto de inserção, plano girado por rx, ry, rz):
+    {"tipo": "retangulo", "u": 0, "v": 0, "largura": 20, "altura": 10, "raio": 0}
+    {"tipo": "circulo", "u": 0, "v": 0, "diametro": 8}
+    {"tipo": "poligono", "pontos": [[0, 0], [20, 0], [0, 15]], "raio": 0}
+Perfil dentro de perfil vira furo (par/ímpar). O perfil é extrudado ou revolvido.
+
 Referências a arestas e faces (filete, chanfro, casca) são guardadas como pontos.
 No recálculo, vale a aresta ou face mais próxima de cada ponto, o que resiste a
 mudanças de parâmetros que não mexem naquela região.
@@ -33,8 +40,8 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Callable
 
-from build123d import (Align, Axis, Box, Cone, Cylinder, Plane, Pos, Rot, Sphere, SlotCenterToCenter, Text, Vector,
-                       chamfer, extrude, fillet, mirror, offset)
+from build123d import (Align, Axis, Box, Circle, Cone, Cylinder, Plane, Polygon, Pos, Rectangle, RectangleRounded, Rot,
+                       Sphere, SlotCenterToCenter, Text, Vector, chamfer, extrude, fillet, mirror, offset, revolve)
 
 from . import registro
 from .biblioteca import furo_cabeca, furo_inserto, furo_passante, alojamento_porca, PARAFUSOS
@@ -95,13 +102,13 @@ def combinar(solido, ferramenta, modo: str):
 class TipoOp:
     id: str
     nome: str
-    grupo: str                     # Sólidos | Recursos | Modificar
+    grupo: str                     # Esboço | Sólidos | Recursos | Modificar
     icone: str
     descricao: str
     params: Callable[[dict, list], list[Param]]
     ferramenta: Callable | None = None     # (v, ref, ctx) -> (sólido, modo): para padrão
     aplicar: Callable | None = None        # (solido, v, ref, ctx, modelo) -> sólido
-    precisa: str | None = None             # None | "face" | "arestas" | "faces"
+    precisa: str | None = None             # None | "face" | "arestas" | "faces" | "plano"
 
     def como_dict(self) -> dict:
         return {"id": self.id, "nome": self.nome, "grupo": self.grupo, "icone": self.icone,
@@ -143,6 +150,143 @@ tipo(TipoOp("cone", "Cone", "Sólidos", "cone", "Tronco de cone com a base no po
 tipo(TipoOp("esfera", "Esfera", "Sólidos", "esfera", "Esfera centrada no ponto de inserção.",
             lambda v, ops: [Param("diametro", "Diâmetro", 20, min=0.1, max=2000, passo=0.1), _modo(), *_posicao()],
             ferramenta=lambda v, ref, ctx: (_colocar(Sphere(v["diametro"] / 2), v), v["modo"])))
+
+
+# Esboço ----------------------------------------------------------------------
+TIPOS_PERFIL = ("retangulo", "circulo", "poligono")
+MAX_PERFIS, MAX_PONTOS = 200, 1000
+
+
+def _num(d: dict, k: str, padrao=None, positivo=False) -> float:
+    x = d.get(k, padrao)
+    try:
+        x = float(str(x).replace(",", ".")) if x is not None else None
+    except ValueError:
+        x = None
+    if x is None or not math.isfinite(x) or (positivo and x <= 0):
+        raise ErroOperacao(f"valor inválido em {k}: {d.get(k)!r}")
+    return x
+
+
+def _face_perfil(pf: dict):
+    t = pf.get("tipo")
+    raio = _num(pf, "raio", 0)
+    if t == "retangulo":
+        w, h = _num(pf, "largura", positivo=True), _num(pf, "altura", positivo=True)
+        if raio > 0:
+            if raio >= min(w, h) / 2:
+                raise ErroOperacao("o raio dos cantos precisa ser menor que metade do lado menor.")
+            f = RectangleRounded(w, h, raio)
+        else:
+            f = Rectangle(w, h)
+        return Pos(_num(pf, "u", 0), _num(pf, "v", 0)) * f
+    if t == "circulo":
+        return Pos(_num(pf, "u", 0), _num(pf, "v", 0)) * Circle(_num(pf, "diametro", positivo=True) / 2)
+    if t == "poligono":
+        pts = []
+        for q in pf.get("pontos") or []:
+            if not isinstance(q, (list, tuple)) or len(q) < 2:
+                raise ErroOperacao("cada ponto do polígono é [u, v].")
+            uv = (_num({"u": q[0]}, "u"), _num({"v": q[1]}, "v"))
+            if not pts or math.dist(uv, pts[-1]) > 1e-6:
+                pts.append(uv)
+        if len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-6:
+            pts.pop()
+        if len(pts) < 3:
+            raise ErroOperacao("o polígono precisa de pelo menos 3 pontos diferentes.")
+        if len(pts) > MAX_PONTOS:
+            raise ErroOperacao(f"polígono com pontos demais (máx. {MAX_PONTOS}).")
+        f = Polygon(*pts, align=None)
+        if raio > 0:
+            try:
+                f = fillet(f.vertices(), raio)
+            except Exception:
+                raise ErroOperacao("o raio dos cantos é grande demais para este polígono.") from None
+        return f
+    raise ErroOperacao(f"tipo de perfil desconhecido: {t!r} (use {', '.join(TIPOS_PERFIL)}).")
+
+
+def _ponto_interno(face) -> tuple[float, float, float]:
+    vs, ts = face.tessellate(0.05)
+    a, b, c = (vs[i] for i in ts[0])
+    return ((a.X + b.X + c.X) / 3, (a.Y + b.Y + c.Y) / 3, 0.0)
+
+
+def perfil_esboco(perfis: list):
+    """Junta os perfis numa região 2D (plano XY local). Um perfil contido num número
+    ímpar de outros vira furo, como em todo CAD."""
+    if not isinstance(perfis, list) or not perfis:
+        raise ErroOperacao("o esboço ainda não tem nenhum perfil: desenhe um retângulo, círculo ou polígono.")
+    if len(perfis) > MAX_PERFIS:
+        raise ErroOperacao(f"perfis demais (máx. {MAX_PERFIS}).")
+    faces = []
+    for i, pf in enumerate(perfis, 1):
+        if not isinstance(pf, dict):
+            raise ErroOperacao(f"perfil {i}: formato inválido.")
+        try:
+            faces.append(_face_perfil(pf).faces()[0])
+        except ErroOperacao as exc:
+            raise ErroOperacao(f"perfil {i}: {exc}") from None
+        except Exception as exc:
+            raise ErroOperacao(f"perfil {i}: não consegui fechar o contorno ({type(exc).__name__}).") from None
+    internos = [_ponto_interno(f) for f in faces]
+    profundidade = []
+    for i, f in enumerate(faces):
+        profundidade.append(sum(1 for j, g in enumerate(faces)
+                                if j != i and g.area > f.area and g.is_inside(internos[i])))
+    regiao = None
+    for i in sorted(range(len(faces)), key=lambda k: (profundidade[k], -faces[k].area)):
+        if profundidade[i] % 2 == 0:
+            regiao = faces[i] if regiao is None else regiao + faces[i]
+        elif regiao is not None:
+            regiao = regiao - faces[i]
+    if regiao is None or regiao.area < 1e-9:
+        raise ErroOperacao("os perfis não formam nenhuma região fechada.")
+    return regiao
+
+
+SENTIDOS = ["Automático", "Normal", "Inverso", "Simétrico"]
+
+
+def _params_esboco(v, ops):
+    g = "Esboço"
+    lista = [Param("operacao", "Operação", "Extrudar", opcoes=["Extrudar", "Revolver"], unidade="", grupo=g)]
+    if v.get("operacao") == "Revolver":
+        lista += [Param("eixo", "Eixo", "V", opcoes=["U", "V"], unidade="", grupo=g,
+                        ajuda="Eixo do esboço que passa pela origem: U é o horizontal, V o vertical."),
+                  Param("angulo", "Ângulo", 360, min=1, max=360, passo=1, unidade="°", grupo=g)]
+    else:
+        lista += [Param("distancia", "Distância", 10, min=0, max=2000, passo=0.5, grupo=g,
+                        ajuda="0 atravessa a peça inteira (só para remover)."),
+                  Param("sentido", "Sentido", "Automático", opcoes=SENTIDOS, unidade="", grupo=g,
+                        ajuda="Automático: para fora ao adicionar, para dentro ao remover.")]
+    return lista + [_modo(), *_posicao()]
+
+
+def _ferramenta_esboco(v, ref, ctx):
+    regiao = perfil_esboco((ref or {}).get("perfis"))
+    modo = v["modo"]
+    if v["operacao"] == "Revolver":
+        solido = revolve(regiao, axis=Axis.X if v["eixo"] == "U" else Axis.Y, revolution_arc=v["angulo"])
+    else:
+        d = v["distancia"]
+        sentido = v["sentido"]
+        if d <= 0:
+            if modo != "Remover":
+                raise ErroOperacao("a distância precisa ser maior que zero (0 só vale para atravessar ao remover).")
+            d, sentido = COMPRIMENTO_PASSANTE, "Simétrico"
+        if sentido == "Automático":
+            sentido = "Inverso" if modo == "Remover" else "Normal"
+        if sentido == "Simétrico":
+            solido = extrude(regiao, amount=d / 2, both=True)
+        else:
+            solido = extrude(regiao, amount=d, dir=(0, 0, 1 if sentido == "Normal" else -1))
+    return _colocar(solido, v), modo
+
+
+tipo(TipoOp("esboco", "Esboço", "Esboço", "esboco",
+            "Desenhe perfis num plano (mesa ou face) e extrude ou revolva.",
+            _params_esboco, ferramenta=_ferramenta_esboco, precisa="plano"))
 
 
 def _params_peca(v, ops):

@@ -1,3 +1,5 @@
+import math
+
 import pytest
 from build123d import import_step
 from fastapi.testclient import TestClient
@@ -124,6 +126,52 @@ def test_peca_da_biblioteca_como_operacao():
     assert r.erros == {}
     assert r.solido.volume == pytest.approx(garra.solido.volume)
     assert any(p["id"] == "largura" for p in r.esquemas["a"])      # parâmetros da peça viram da operação
+
+
+RET = {"tipo": "retangulo", "u": 0, "v": 0, "largura": 40, "altura": 30, "raio": 0}
+
+
+def test_esboco_furo_e_ilha():
+    perfis = [RET, {"tipo": "circulo", "u": 0, "v": 0, "diametro": 20}, {"tipo": "circulo", "u": 0, "v": 0, "diametro": 8}]
+    r = _gerar(_op("a", "esboco", {"perfis": perfis}, distancia=5))
+    assert r.erros == {}
+    area = 40 * 30 - math.pi * 100 + math.pi * 16          # o círculo vira furo, a ilha volta a ser sólido
+    assert r.solido.volume == pytest.approx(area * 5, rel=1e-6)
+
+
+@pytest.mark.parametrize("sentido,zmin,zmax", [("Normal", 0, 6), ("Automático", 0, 6), ("Inverso", -6, 0), ("Simétrico", -3, 3)])
+def test_esboco_sentidos(sentido, zmin, zmax):
+    bb = _gerar(_op("a", "esboco", {"perfis": [RET]}, distancia=6, sentido=sentido)).solido.bounding_box()
+    assert (bb.min.Z, bb.max.Z) == (pytest.approx(zmin), pytest.approx(zmax))
+
+
+def test_esboco_corte_passante_numa_face():
+    base = _op("a", "caixa", comprimento=40, largura=30, altura=10)
+    furo = _op("b", "esboco", {"perfis": [{"tipo": "poligono", "pontos": [[-3, -3], [3, -3], [0, 4]]}]},
+               distancia=0, modo="Remover", z=10)
+    r = _gerar(base, furo)
+    assert r.erros == {}
+    assert r.solido.volume == pytest.approx(40 * 30 * 10 - 0.5 * 6 * 7 * 10, rel=1e-6)
+
+
+def test_esboco_revolver_e_cantos():
+    r = _gerar(_op("a", "esboco", {"perfis": [{"tipo": "retangulo", "u": 12, "v": 5, "largura": 4, "altura": 10}]},
+                   operacao="Revolver", eixo="V"))
+    assert r.solido.volume == pytest.approx(math.pi * (14 ** 2 - 10 ** 2) * 10, rel=1e-6)
+    arred = _gerar(_op("a", "esboco", {"perfis": [{**RET, "raio": 5}]}, distancia=1)).solido.volume
+    assert arred == pytest.approx(40 * 30 - (4 - math.pi) * 25, rel=1e-6)
+
+
+def test_esboco_erros_e_padrao():
+    r = _gerar(_op("a", "esboco", {}), _op("b", "esboco", {"perfis": [{"tipo": "poligono", "pontos": [[0, 0], [1, 1]]}]}),
+               _op("c", "esboco", {"perfis": [{**RET, "raio": 20}]}), _op("d", "esboco", {"perfis": [RET]}, distancia=0))
+    assert set(r.erros) == {"a", "b", "c", "d"}
+    assert "perfil 1" in r.erros["b"] and "raio" in r.erros["c"]
+    furo = _op("b", "esboco", {"perfis": [{"tipo": "circulo", "u": -15, "v": 0, "diametro": 4}]}, distancia=0, modo="Remover", z=10)
+    r = _gerar(_op("a", "caixa", comprimento=40, largura=30, altura=10), furo,
+               _op("c", "padrao", alvo="b", tipo="Linear", quantidade=4, direcao="X", passo=10))
+    assert r.erros == {}
+    assert r.solido.volume == pytest.approx(40 * 30 * 10 - 4 * math.pi * 4 * 10, rel=1e-6)
 
 
 def test_api(tmp_path, monkeypatch):
